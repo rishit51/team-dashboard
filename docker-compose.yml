@@ -1,0 +1,24 @@
+version: '3.9'
+
+
+services: 
+
+  dev-db:
+    image: postgres:16.1-alpine3.19
+    ports:
+      - "8050:5432"
+    env_file:
+      - ./.env
+    volumes:
+      - ./scripts:/docker-entrypoint-initdb.d
+  
+  adminer:
+    image: adminer
+    restart: always
+    ports:
+      - "8080:8080"
+
+  
+networks:
+  default:
+    name: tdd_fastapi_default

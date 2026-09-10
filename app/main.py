@@ -1,0 +1,14 @@
+from fastapi import FastAPI
+
+from app.routes.auth.authentication import auth_router
+
+app = FastAPI()
+
+
+@app.get("/")
+def home():
+
+    return {"data": "Hello World!"}
+
+
+app.include_router(auth_router)
