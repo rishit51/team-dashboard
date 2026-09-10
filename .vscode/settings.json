@@ -1,0 +1,17 @@
+{
+    "[python]": {
+        "editor.formatOnSave": true,
+        // Use the Ruff formatter for Python files
+        "editor.defaultFormatter": "charliermarsh.ruff",
+        // Enable code actions on save for Python files
+        "editor.codeActionsOnSave": {
+            // Automatically fix all fixable issues and organize imports when saving Python files
+            "source.fixAll": "explicit",
+            // Organize imports explicitly when saving Python files
+            "source.organizeImports": "explicit"
+        }
+    },
+    "editor.rulers": [
+        88
+    ]
+}

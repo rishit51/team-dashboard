@@ -1,8 +1,10 @@
+from datetime import datetime
+
 from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
 from fastapi_users_db_sqlalchemy.access_token import (
     SQLAlchemyBaseAccessTokenTable,
 )
-from sqlalchemy import ForeignKey, Integer
+from sqlalchemy import DateTime, ForeignKey, Integer
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 from app.db.base import Base
@@ -11,12 +13,12 @@ from app.db.base import Base
 class User(SQLAlchemyBaseUserTable[int], Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
-    # created_at: Mapped[datetime] = mapped_column(
-    #     DateTime, default=datetime.utcnow
-    # )  # ADD THIS
-    # updated_at: Mapped[datetime] = mapped_column(
-    #     DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
-    # )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )  # ADD THIS
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
 
     # assigned_tasks: Mapped[list[Task]] = relationship(
     #     "Task", foreign_keys="Task.assignee_id", back_populates="assignee"
