@@ -10,7 +10,9 @@ services:
     env_file:
       - ./.env
     volumes:
-      - ./scripts:/docker-entrypoint-initdb.d
+      - ./scripts/db-scripts/:/docker-entrypoint-initdb.d
+
+  
   
   adminer:
     image: adminer

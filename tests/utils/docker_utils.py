@@ -29,7 +29,7 @@ def wait_for_stable_status(container, stable_duration=3, interval=1):
 
 def start_database_container():
     client = docker.from_env()
-    scripts_dir = os.path.abspath("./scripts")
+    scripts_dir = os.path.abspath("./scripts/db-scripts/")
     container_name = "dev_test"
 
     try:
