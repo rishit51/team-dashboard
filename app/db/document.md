@@ -12,7 +12,7 @@ This document describes all SQLAlchemy data models defined in the `app/db` packa
 4. [Project](#project)
 5. [Sprint](#sprint)
 6. [Task](#task)
-7. [Role](#role)
+7. [ProjectMembership](#projectmembership)
 8. [Enumerations](#enumerations)
 9. [Entity-Relationship Overview](#entity-relationship-overview)
 
@@ -97,14 +97,24 @@ Represents a project that contains tasks and sprints.
 **Table name:** `sprints`  
 **Inherits:** `Base`
 
-Represents an agile sprint that groups tasks.
+Represents an agile sprint that groups tasks within a project.
 
-| Column | Type      | Constraints   | Description              |
-|--------|-----------|---------------|--------------------------|
-| `id`   | `Integer` | Primary key   | Unique sprint identifier |
-| `name` | `String`  | —             | Sprint name              |
+| Column       | Type       | Constraints / Default                         | Description                            |
+|--------------|------------|------------------------------------------------|----------------------------------------|
+| `id`         | `Integer`  | Primary key                                    | Unique sprint identifier               |
+| `name`       | `String`   | Unique per project (see table constraints)     | Sprint name                            |
+| `project_id` | `Integer`  | FK → `projects.id`, `ON DELETE CASCADE`        | Parent project                         |
+| `created_at` | `DateTime` | server_default: `func.now()`                   | Creation timestamp                     |
+| `updated_at` | `DateTime` | server_default: `func.now()`, onupdate: `func.now()` | Last update timestamp           |
+| `start_date` | `Date`     | NOT NULL                                       | Sprint start date                      |
+| `end_date`   | `Date`     | NOT NULL                                       | Sprint end date                        |
 
-**Commented-out relationships:**
+**Table-level constraints:**
+- `UniqueConstraint("name", "project_id", name="unique_sprint_name_per_project")` — sprint names must be unique within a project
+- `CheckConstraint("start_date < end_date", name="valid_date_sprints")` — start date must precede end date
+- `Index("idx_sprint_projectId", "project_id")` — index on project foreign key
+
+**Relationships:**
 - `tasks` → `Task` (back_populates `sprint`)
 
 ---
@@ -120,7 +130,7 @@ The central work-item model. Tracks individual tasks within a project, optionall
 | Column         | Type                    | Constraints / Default                                  | Description                              |
 |----------------|-------------------------|--------------------------------------------------------|------------------------------------------|
 | `id`           | `Integer`               | Primary key                                            | Unique task identifier                   |
-| `project_id`   | `Integer`               | FK → `projects.id`, NOT NULL, indexed                  | Parent project                           |
+| `project_id`   | `Integer`               | FK → `projects.id`, `ON DELETE CASCADE`, NOT NULL, indexed | Parent project                       |
 | `sprint_id`    | `Integer` ∣ `None`      | FK → `sprints.id`, nullable, indexed                   | Associated sprint (optional)             |
 | `title`        | `String(255)`           | NOT NULL                                               | Task title                               |
 | `description`  | `Text` ∣ `None`         | Nullable                                               | Detailed task description                |
@@ -136,31 +146,33 @@ The central work-item model. Tracks individual tasks within a project, optionall
 | `deleted_at`   | `DateTime` ∣ `None`     | Nullable                                               | Soft-delete timestamp                    |
 
 **Table-level constraints:**
-- `CheckConstraint("story_points >= 0")` — story points must be non-negative
+- `CheckConstraint("story_points >= 0", name="ck_task_story_points_positive")` — story points must be non-negative
 - `Index("idx_task_project_status", "project_id", "status")` — composite index for filtering tasks by project and status
+
+**Relationships:**
+- `sprint` → `Sprint` (back_populates `tasks`)
 
 **Commented-out relationships:**
 - `project` → `Project`
-- `sprint` → `Sprint`
 - `assignee` → `User` (via `assignee_id`)
 - `reporter` → `User` (via `created_by`)
 
 ---
 
-## Role
+## ProjectMembership
 
 **File:** [`roles.py`](file:///home/labuser/Desktop/3233577-team-dashboard/app/db/roles.py)  
-**Table name:** `roles`  
+**Table name:** `project_membership`  
 **Inherits:** `Base`
 
 Associates a user with a project in a specific role. Acts as a many-to-many join table between `User` and `Project` with a role qualifier.
 
-| Column       | Type       | Constraints                  | Description                                  |
-|--------------|------------|------------------------------|----------------------------------------------|
-| `id`         | `Integer`  | Primary key, autoincrement   | Unique role-assignment identifier            |
-| `user_id`    | `Integer`  | FK → `user.id`               | The user being assigned                      |
-| `project_id` | `Integer`  | FK → `projects.id`           | The project the role applies to              |
-| `role`       | `UserRole` (Enum) | Enum(`UserRole`)       | The role assigned (`manager` or `team_member`) |
+| Column       | Type       | Constraints                                   | Description                                    |
+|--------------|------------|------------------------------------------------|------------------------------------------------|
+| `id`         | `Integer`  | Primary key, autoincrement                     | Unique membership identifier                   |
+| `user_id`    | `Integer`  | FK → `user.id`, `ON DELETE CASCADE`            | The user being assigned                        |
+| `project_id` | `Integer`  | FK → `projects.id`, `ON DELETE CASCADE`        | The project the membership applies to          |
+| `role`       | `UserRole` (Enum) | Enum(`UserRole`)                        | The role assigned (`MANAGER` or `TEAM_MEMBER`) |
 
 ---
 
@@ -212,11 +224,12 @@ Roles a user can hold within a project:
 ```mermaid
 erDiagram
     User ||--o{ AccessToken : "has"
-    User ||--o{ Role : "has roles"
+    User ||--o{ ProjectMembership : "has memberships"
     User ||--o{ Task : "assigned to (assignee_id)"
     User ||--o{ Task : "created by (created_by)"
     Project ||--o{ Task : "contains"
-    Project ||--o{ Role : "has roles"
+    Project ||--o{ ProjectMembership : "has members"
+    Project ||--o{ Sprint : "contains"
     Sprint ||--o{ Task : "groups"
 
     User {
@@ -247,6 +260,11 @@ erDiagram
     Sprint {
         int id PK
         string name
+        int project_id FK
+        datetime created_at
+        datetime updated_at
+        date start_date
+        date end_date
     }
 
     Task {
@@ -267,7 +285,7 @@ erDiagram
         datetime deleted_at
     }
 
-    Role {
+    ProjectMembership {
         int id PK
         int user_id FK
         int project_id FK

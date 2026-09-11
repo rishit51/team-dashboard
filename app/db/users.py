@@ -4,28 +4,32 @@ from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
 from fastapi_users_db_sqlalchemy.access_token import (
     SQLAlchemyBaseAccessTokenTable,
 )
-from sqlalchemy import DateTime, ForeignKey, Integer
-from sqlalchemy.orm import Mapped, declared_attr, mapped_column
+from sqlalchemy import DateTime, ForeignKey, Integer, func
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
 
 from app.db.base import Base
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.db.tasks import Task
 
 
 class User(SQLAlchemyBaseUserTable[int], Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
-    )  # ADD THIS
+        DateTime, server_default=func.now()
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+        DateTime, server_default=func.now(), onupdate=func.now()
     )
 
-    # assigned_tasks: Mapped[list[Task]] = relationship(
-    #     "Task", foreign_keys="Task.assignee_id", back_populates="assignee"
-    # )
-    # reported_tasks: Mapped[list[Task]] = relationship(
-    #     "Task", foreign_keys="Task.created_by", back_populates="reporter"
-    # )
+    assigned_tasks: Mapped[list["Task"]] = relationship(
+        "Task", foreign_keys="Task.assignee_id", back_populates="assignee"
+    )
+    reported_tasks: Mapped[list["Task"]] = relationship(
+        "Task", foreign_keys="Task.created_by", back_populates="reporter"
+    )
 
 
 class AccessToken(SQLAlchemyBaseAccessTokenTable[int], Base):

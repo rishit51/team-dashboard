@@ -18,7 +18,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
-    from app.db.sprints import Sprint  # in tasks.py
+    from app.db.project import Project
+    from app.db.sprints import Sprint 
+    from app.db.users import User
 
 
 class TaskStatus(str, enum.Enum):
@@ -43,10 +45,12 @@ class Task(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
 
     project_id: Mapped[int] = mapped_column(
-        ForeignKey("projects.id"), nullable=False, index=True
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     sprint_id: Mapped[int | None] = mapped_column(
-        ForeignKey("sprints.id"), nullable=True, index=True
+        ForeignKey("sprints.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -83,15 +87,14 @@ class Task(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
     # # --- relationships ---
-    # project: Mapped[Project] = relationship(back_populates="tasks")
     sprint: Mapped[Optional["Sprint"]] = relationship(back_populates="tasks")  # noqa: UP037, UP045
-    # assignee: Mapped[User | None] = relationship(
-    #     foreign_keys=[assignee_id], back_populates="assigned_tasks"
-    # )
-    # # pyrefly: ignore [unknown-name]
-    # reporter: Mapped[User] = relationship(
-    #     foreign_keys=[created_by], back_populates="reported_tasks"
-    # )
+    project: Mapped["Project"] = relationship("Project", back_populates="tasks")  # noqa: UP037
+    assignee: Mapped[Optional["User"]] = relationship(
+        foreign_keys=[assignee_id], back_populates="assigned_tasks"
+    )
+    reporter: Mapped["User"] = relationship(
+        foreign_keys=[created_by], back_populates="reported_tasks"
+    )
 
     __table_args__ = (
         CheckConstraint("story_points >= 0", name="ck_task_story_points_positive"),
