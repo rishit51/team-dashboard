@@ -17,3 +17,25 @@ def test_model_structure_data_types(db_inspector):
     assert isinstance(columns["is_verified"]["type"], Boolean)
     assert isinstance(columns["created_at"]["type"], DateTime)
     assert isinstance(columns["updated_at"]["type"], DateTime)
+
+
+def test_model_nullable_fields(db_inspector):
+    table = "user"
+    columns = db_inspector.get_columns(table)
+
+    expected_nullable = {
+        "id": False,
+        "email": False,
+        "hashed_password": False,
+        "is_active": False,
+        "is_superuser": False,
+        "is_verified": False,
+        "created_at": False,
+        "updated_at": False,
+    }
+
+    for column in columns:
+        assert column["nullable"] == expected_nullable.get(
+            column["name"]
+        ), f"""Expected nullable {expected_nullable.get(column["name"])} 
+            got{column["nullable"]}"""
