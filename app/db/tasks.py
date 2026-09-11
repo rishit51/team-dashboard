@@ -1,5 +1,6 @@
 import enum
 from datetime import date, datetime
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
     CheckConstraint,
@@ -12,9 +13,12 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import ENUM as PGEnum
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db import Base
+from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.db.sprints import Sprint  # in tasks.py
 
 
 class TaskStatus(str, enum.Enum):
@@ -80,7 +84,7 @@ class Task(Base):
 
     # # --- relationships ---
     # project: Mapped[Project] = relationship(back_populates="tasks")
-    # sprint: Mapped[Sprint | None] = relationship(back_populates="tasks")
+    sprint: Mapped[Optional["Sprint"]] = relationship(back_populates="tasks")  # noqa: UP037, UP045
     # assignee: Mapped[User | None] = relationship(
     #     foreign_keys=[assignee_id], back_populates="assigned_tasks"
     # )

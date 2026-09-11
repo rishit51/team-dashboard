@@ -1,22 +1,7 @@
-from .base import Base
-from .db_connection import engine, get_db, get_db_session
-from .project import Project
-from .roles import Role, UserRole
-from .sprints import Sprint
-from .tasks import Task, TaskPriority, TaskStatus
-from .users import User
-
-__all__ = [
-    "Base",
-    "Project",
-    "Role",
-    "Sprint",
-    "Task",
-    "TaskPriority",
-    "TaskStatus",
-    "User",
-    "UserRole",
-    "engine",
-    "get_db",
-    "get_db_session",
-]
+# app/db/__init__.py
+from app.db.base import Base
+from app.db.project import Project
+from app.db.roles import ProjectMembership  # or ProjectMembership once you rename it
+from app.db.sprints import Sprint
+from app.db.tasks import Task
+from app.db.users import AccessToken, User

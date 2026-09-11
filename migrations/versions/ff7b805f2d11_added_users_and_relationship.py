@@ -1,8 +1,8 @@
-"""fastapi users added
+"""Added Users and relationship
 
-Revision ID: 007382fb3886
+Revision ID: ff7b805f2d11
 Revises:
-Create Date: 2026-09-10 12:10:25.385558
+Create Date: 2026-09-11 10:31:49.508269
 
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "007382fb3886"
+revision: str = "ff7b805f2d11"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -34,14 +34,10 @@ def upgrade() -> None:
         sa.UniqueConstraint("name"),
     )
     op.create_table(
-        "sprints",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("name", sa.String(), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_table(
         "user",
         sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.Column("email", sa.String(length=320), nullable=False),
         sa.Column("hashed_password", sa.String(length=1024), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False),
@@ -66,7 +62,7 @@ def upgrade() -> None:
         op.f("ix_accesstoken_created_at"), "accesstoken", ["created_at"], unique=False
     )
     op.create_table(
-        "roles",
+        "project_membership",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("project_id", sa.Integer(), nullable=False),
@@ -83,6 +79,30 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_table(
+        "sprints",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(), nullable=False),
+        sa.Column("project_id", sa.Integer(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("start_date", sa.Date(), nullable=False),
+        sa.Column("end_date", sa.Date(), nullable=False),
+        sa.CheckConstraint("start_date < end_date", name="valid_date_sprints"),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "name", "project_id", name="unique_sprint_name_per_project"
+        ),
+    )
+    op.create_index("idx_sprint_projectId", "sprints", ["project_id"], unique=False)
     op.create_table(
         "task",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -158,11 +178,12 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_task_assignee_id"), table_name="task")
     op.drop_index("idx_task_project_status", table_name="task")
     op.drop_table("task")
-    op.drop_table("roles")
+    op.drop_index("idx_sprint_projectId", table_name="sprints")
+    op.drop_table("sprints")
+    op.drop_table("project_membership")
     op.drop_index(op.f("ix_accesstoken_created_at"), table_name="accesstoken")
     op.drop_table("accesstoken")
     op.drop_index(op.f("ix_user_email"), table_name="user")
     op.drop_table("user")
-    op.drop_table("sprints")
     op.drop_table("projects")
     # ### end Alembic commands ###

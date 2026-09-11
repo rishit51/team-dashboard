@@ -11,8 +11,8 @@ class UserRole(str, enum.Enum):
     TEAM_MEMBER = "team_member"
 
 
-class Role(Base):
-    __tablename__ = "roles"
+class ProjectMembership(Base):
+    __tablename__ = "project_membership"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
