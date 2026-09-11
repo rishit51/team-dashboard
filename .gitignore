@@ -1,0 +1,52 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments (uv, venv, virtualenv)
+.venv/
+venv/
+ENV/
+env/
+
+# uv specific cache
+.uv/
+.uv-cache/
+
+# Testing (pytest) & Coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Type checking & Linters (Ruff, Mypy)
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+dmypy.json
+
+# Environment variables & Secrets
+.env
+.env.*
+!.env.example
+!.env.template
+
+# FastAPI & local storage / SQLite databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# IDE & Editor files
+.idea/
+*.swp
+*.swo
+*~
