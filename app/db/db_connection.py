@@ -48,9 +48,13 @@ async_session = async_sessionmaker(
 
 
 async def get_async_session() -> AsyncGenerator[AsyncSession]:
-
     async with async_session() as session:
-        yield session
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 async def get_user_db(session: AsyncSession = Depends(get_async_session)):
@@ -60,4 +64,4 @@ async def get_user_db(session: AsyncSession = Depends(get_async_session)):
 
 async def get_access_token_db(session: AsyncSession = Depends(get_async_session)):
 
-    return SQLAlchemyAccessTokenDatabase(session, AccessToken)
+    yield SQLAlchemyAccessTokenDatabase(session, AccessToken)

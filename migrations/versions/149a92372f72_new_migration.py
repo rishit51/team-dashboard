@@ -1,8 +1,8 @@
-"""Added Users and relationship
+"""New migration
 
-Revision ID: ff7b805f2d11
+Revision ID: 149a92372f72
 Revises:
-Create Date: 2026-09-11 10:31:49.508269
+Create Date: 2026-09-14 12:58:34.681203
 
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "ff7b805f2d11"
+revision: str = "149a92372f72"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -28,16 +28,25 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("description", sa.String(), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
     )
     op.create_table(
         "user",
         sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("deactivated_at", sa.DateTime(), nullable=True),
         sa.Column("email", sa.String(length=320), nullable=False),
         sa.Column("hashed_password", sa.String(length=1024), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False),
@@ -69,15 +78,10 @@ def upgrade() -> None:
         sa.Column(
             "role", sa.Enum("MANAGER", "TEAM_MEMBER", name="userrole"), nullable=False
         ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["user_id"],
-            ["user.id"],
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["user.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id", "project_id", name="uq_user_project_membership"),
     )
     op.create_table(
         "sprints",
@@ -93,10 +97,7 @@ def upgrade() -> None:
         sa.Column("start_date", sa.Date(), nullable=False),
         sa.Column("end_date", sa.Date(), nullable=False),
         sa.CheckConstraint("start_date < end_date", name="valid_date_sprints"),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
             "name", "project_id", name="unique_sprint_name_per_project"
@@ -143,22 +144,10 @@ def upgrade() -> None:
         sa.Column("completed_at", sa.DateTime(), nullable=True),
         sa.Column("deleted_at", sa.DateTime(), nullable=True),
         sa.CheckConstraint("story_points >= 0", name="ck_task_story_points_positive"),
-        sa.ForeignKeyConstraint(
-            ["assignee_id"],
-            ["user.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["created_by"],
-            ["user.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"],
-            ["projects.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["sprint_id"],
-            ["sprints.id"],
-        ),
+        sa.ForeignKeyConstraint(["assignee_id"], ["user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["created_by"], ["user.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["sprint_id"], ["sprints.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
@@ -167,12 +156,71 @@ def upgrade() -> None:
     op.create_index(op.f("ix_task_assignee_id"), "task", ["assignee_id"], unique=False)
     op.create_index(op.f("ix_task_project_id"), "task", ["project_id"], unique=False)
     op.create_index(op.f("ix_task_sprint_id"), "task", ["sprint_id"], unique=False)
+    op.create_table(
+        "comments",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("task_id", sa.Integer(), nullable=False),
+        sa.Column("author_id", sa.Integer(), nullable=False),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("deleted_at", sa.DateTime(), nullable=True),
+        sa.ForeignKeyConstraint(["author_id"], ["user.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["task_id"], ["task.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "idx_comment_task_created", "comments", ["task_id", "created_at"], unique=False
+    )
+    op.create_index(op.f("ix_comments_task_id"), "comments", ["task_id"], unique=False)
+    op.create_table(
+        "task_activity_logs",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("task_id", sa.Integer(), nullable=False),
+        sa.Column("actor_id", sa.Integer(), nullable=True),
+        sa.Column(
+            "action",
+            postgresql.ENUM("CREATED", "MODIFIED", "ASSIGNED", name="activity_action"),
+            nullable=False,
+        ),
+        sa.Column("changes", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column(
+            "created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.ForeignKeyConstraint(["actor_id"], ["user.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["task_id"], ["task.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "idx_activity_task_created",
+        "task_activity_logs",
+        ["task_id", "created_at"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_task_activity_logs_task_id"),
+        "task_activity_logs",
+        ["task_id"],
+        unique=False,
+    )
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_index(
+        op.f("ix_task_activity_logs_task_id"), table_name="task_activity_logs"
+    )
+    op.drop_index("idx_activity_task_created", table_name="task_activity_logs")
+    op.drop_table("task_activity_logs")
+    op.drop_index(op.f("ix_comments_task_id"), table_name="comments")
+    op.drop_index("idx_comment_task_created", table_name="comments")
+    op.drop_table("comments")
     op.drop_index(op.f("ix_task_sprint_id"), table_name="task")
     op.drop_index(op.f("ix_task_project_id"), table_name="task")
     op.drop_index(op.f("ix_task_assignee_id"), table_name="task")
