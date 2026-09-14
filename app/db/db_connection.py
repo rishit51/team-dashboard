@@ -28,6 +28,7 @@ SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 
 def get_db() -> Generator[Session]:
+
     db = SessionLocal()
     try:
         yield db
@@ -41,17 +42,19 @@ get_db_session = get_db
 
 async_engine = create_async_engine(DEFAULT_ASYNC_DEV_DATABASE)
 
-async_sessionmaker = async_sessionmaker(
+async_session = async_sessionmaker(
     bind=async_engine, class_=AsyncSession, autocommit=False, autoflush=False
 )
 
 
 async def get_async_session() -> AsyncGenerator[AsyncSession]:
-    async with async_sessionmaker() as session:
+
+    async with async_session() as session:
         yield session
 
 
 async def get_user_db(session: AsyncSession = Depends(get_async_session)):
+
     yield SQLAlchemyUserDatabase(session, User)
 
 

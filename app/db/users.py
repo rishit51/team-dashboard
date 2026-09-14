@@ -24,10 +24,11 @@ class User(SQLAlchemyBaseUserTable[int], Base):
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    assigned_tasks: Mapped[list[Task]] = relationship(
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    assigned_tasks: Mapped[list["Task"]] = relationship(  # noqa: UP037
         "Task", foreign_keys="Task.assignee_id", back_populates="assignee"
     )
-    reported_tasks: Mapped[list[Task]] = relationship(
+    reported_tasks: Mapped[list["Task"]] = relationship(  # noqa: UP037
         "Task", foreign_keys="Task.created_by", back_populates="reporter"
     )
 
