@@ -13,7 +13,7 @@ membership_router = APIRouter(prefix="/projects", tags=["memberships"])
 
 @membership_router.post(
     "/{project_id}/members",
-    response_model=MembershipRead,
+    response_model=MembershipCreate,
     status_code=status.HTTP_201_CREATED,
     dependencies=[
         Depends(require_project_role(UserRole.MANAGER)),

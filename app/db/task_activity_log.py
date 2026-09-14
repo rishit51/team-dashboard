@@ -18,6 +18,7 @@ class ActivityAction(str, enum.Enum):
     CREATED = "CREATED"
     MODIFIED = "MODIFIED"
     ASSIGNED = "ASSIGNED"
+    DELETED = "DELETED"
 
 
 class TaskActivityLog(Base):

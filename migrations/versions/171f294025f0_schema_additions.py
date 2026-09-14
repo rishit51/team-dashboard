@@ -1,8 +1,8 @@
-"""New migration
+"""Schema additions
 
-Revision ID: 149a92372f72
+Revision ID: 171f294025f0
 Revises:
-Create Date: 2026-09-14 12:58:34.681203
+Create Date: 2026-09-14 19:10:45.332627
 
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "149a92372f72"
+revision: str = "171f294025f0"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -184,7 +184,9 @@ def upgrade() -> None:
         sa.Column("actor_id", sa.Integer(), nullable=True),
         sa.Column(
             "action",
-            postgresql.ENUM("CREATED", "MODIFIED", "ASSIGNED", name="activity_action"),
+            postgresql.ENUM(
+                "CREATED", "MODIFIED", "ASSIGNED", "DELETED", name="activity_action"
+            ),
             nullable=False,
         ),
         sa.Column("changes", postgresql.JSONB(astext_type=sa.Text()), nullable=True),

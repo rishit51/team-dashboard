@@ -4,6 +4,7 @@ from fastapi.openapi.utils import get_openapi
 from app.routes.auth.authentication import auth_router
 from app.routes.membership import membership_router
 from app.routes.project import projects_router
+from app.routes.tasks import task_router
 
 app = FastAPI()
 
@@ -55,3 +56,4 @@ app.include_router(auth_router)
 # app.include_router(learning_router)
 app.include_router(projects_router)
 app.include_router(membership_router)
+app.include_router(task_router)
