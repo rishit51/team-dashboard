@@ -1,0 +1,308 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import './App.css';
+import { api, tokenStorage } from './api';
+import { ToastContainer } from './components/Toast';
+import { Navbar } from './components/Navbar';
+import { AuthView } from './components/AuthView';
+import { ProjectsHubView } from './components/ProjectsHubView';
+import { KanbanBoardView } from './components/KanbanBoardView';
+import { TaskListView } from './components/TaskListView';
+import { TeamMembersView } from './components/TeamMembersView';
+import { CreateProjectModal } from './components/CreateProjectModal';
+import { CreateTaskModal } from './components/CreateTaskModal';
+import { TaskDrawer } from './components/TaskDrawer';
+
+export default function App() {
+  // Authentication state
+  const [token, setToken] = useState(tokenStorage.get());
+  const [user, setUser] = useState(tokenStorage.getUser());
+
+  // App data state
+  const [projects, setProjects] = useState([]);
+  const [currentProject, setCurrentProject] = useState(null);
+  const [currentRole, setCurrentRole] = useState(null);
+  const [activeTab, setActiveTab] = useState('board'); // 'board' | 'tasks' | 'members'
+  const [tasks, setTasks] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [loadingProjectData, setLoadingProjectData] = useState(false);
+
+  // Modals & Drawers state
+  const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
+  const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
+  const [createTaskInitialStatus, setCreateTaskInitialStatus] = useState('TODO');
+  const [selectedTask, setSelectedTask] = useState(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  // Toasts
+  const [toasts, setToasts] = useState([]);
+
+  const showToast = useCallback((message, type = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Listen for 401 unauthorized
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setToken(null);
+      setUser(null);
+      setCurrentProject(null);
+      showToast('Session expired. Please sign in again.', 'error');
+    };
+    window.addEventListener('teamflow_unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('teamflow_unauthorized', handleUnauthorized);
+  }, [showToast]);
+
+  // Load Projects
+  const fetchProjects = useCallback(async () => {
+    if (!token) return;
+    setLoadingProjects(true);
+    try {
+      const projs = await api.projects.list();
+      setProjects(projs);
+    } catch (err) {
+      showToast(err.message || 'Failed to load projects', 'error');
+    } finally {
+      setLoadingProjects(false);
+    }
+  }, [token, showToast]);
+
+  useEffect(() => {
+    if (token) {
+      fetchProjects();
+    }
+  }, [token, fetchProjects]);
+
+  // Load Project Details (Tasks & Members)
+  const fetchProjectData = useCallback(
+    async (projectId) => {
+      setLoadingProjectData(true);
+      try {
+        const [taskList, memberList] = await Promise.all([
+          api.tasks.list(projectId),
+          api.members.list(projectId),
+        ]);
+        setTasks(taskList);
+        setMembers(memberList);
+
+        // Compute current user role
+        if (user && user.email) {
+          const myMembership = memberList.find(
+            (m) => m.email.toLowerCase() === user.email.toLowerCase()
+          );
+          if (myMembership) {
+            setCurrentRole(myMembership.role);
+          } else {
+            setCurrentRole(null);
+          }
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to load project details', 'error');
+      } finally {
+        setLoadingProjectData(false);
+      }
+    },
+    [user, showToast]
+  );
+
+  useEffect(() => {
+    if (currentProject) {
+      fetchProjectData(currentProject.id);
+    } else {
+      setTasks([]);
+      setMembers([]);
+      setCurrentRole(null);
+    }
+  }, [currentProject, fetchProjectData]);
+
+  // Auth Handlers
+  const handleAuthSuccess = () => {
+    setToken(tokenStorage.get());
+    setUser(tokenStorage.getUser());
+  };
+
+  const handleLogout = async () => {
+    await api.auth.logout();
+    setToken(null);
+    setUser(null);
+    setCurrentProject(null);
+    showToast('Signed out successfully.', 'info');
+  };
+
+  // Task Handlers
+  const handleTaskCreated = (newTask) => {
+    setTasks((prev) => [newTask, ...prev]);
+  };
+
+  const handleTaskUpdated = (updatedTask) => {
+    setTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? updatedTask : t)));
+    if (selectedTask && selectedTask.id === updatedTask.id) {
+      setSelectedTask(updatedTask);
+    }
+  };
+
+  const handleTaskDeleted = (deletedTaskId) => {
+    setTasks((prev) => prev.filter((t) => t.id !== deletedTaskId));
+    if (selectedTask && selectedTask.id === deletedTaskId) {
+      setIsDrawerOpen(false);
+      setSelectedTask(null);
+    }
+  };
+
+  const handleSelectTask = (task) => {
+    setSelectedTask(task);
+    setIsDrawerOpen(true);
+  };
+
+  const handleOpenCreateTask = (initialStatus = 'TODO') => {
+    setCreateTaskInitialStatus(initialStatus);
+    setIsCreateTaskOpen(true);
+  };
+
+  const handleDeleteTaskQuick = async (taskId) => {
+    if (!currentProject) return;
+    if (currentRole !== 'manager') {
+      showToast('Only managers can delete tasks.', 'error');
+      return;
+    }
+
+    if (!window.confirm(`Are you sure you want to delete task #${taskId}?`)) {
+      return;
+    }
+
+    try {
+      await api.tasks.delete(currentProject.id, taskId);
+      handleTaskDeleted(taskId);
+      showToast(`Task #${taskId} deleted.`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to delete task', 'error');
+    }
+  };
+
+  // If not authenticated, render AuthView
+  if (!token) {
+    return (
+      <div className="app-container">
+        <AuthView onAuthSuccess={handleAuthSuccess} showToast={showToast} />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-container">
+      <Navbar
+        user={user}
+        projects={projects}
+        currentProject={currentProject}
+        currentRole={currentRole}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        onSelectProject={(proj) => setCurrentProject(proj)}
+        onGoToProjects={() => setCurrentProject(null)}
+        onLogout={handleLogout}
+      />
+
+      <main className="main-content">
+        {!currentProject ? (
+          <ProjectsHubView
+            projects={projects}
+            loading={loadingProjects}
+            onSelectProject={(proj) => setCurrentProject(proj)}
+            onOpenCreateModal={() => setIsCreateProjectOpen(true)}
+          />
+        ) : loadingProjectData ? (
+          <div className="empty-state">
+            <div className="brand-icon" style={{ animation: 'pulseGlow 1.5s infinite' }}>⚡</div>
+            <p>Loading project workspace...</p>
+          </div>
+        ) : (
+          <>
+            {activeTab === 'board' && (
+              <KanbanBoardView
+                tasks={tasks}
+                members={members}
+                currentRole={currentRole}
+                projectId={currentProject.id}
+                onSelectTask={handleSelectTask}
+                onOpenCreateTask={handleOpenCreateTask}
+                onTaskUpdated={handleTaskUpdated}
+                showToast={showToast}
+              />
+            )}
+
+            {activeTab === 'tasks' && (
+              <TaskListView
+                tasks={tasks}
+                members={members}
+                currentRole={currentRole}
+                onSelectTask={handleSelectTask}
+                onOpenCreateTask={handleOpenCreateTask}
+                onDeleteTask={handleDeleteTaskQuick}
+              />
+            )}
+
+            {activeTab === 'members' && (
+              <TeamMembersView
+                projectId={currentProject.id}
+                members={members}
+                currentRole={currentRole}
+                onMemberAdded={() => fetchProjectData(currentProject.id)}
+                showToast={showToast}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Modals & Slide-Over */}
+      <CreateProjectModal
+        isOpen={isCreateProjectOpen}
+        onClose={() => setIsCreateProjectOpen(false)}
+        onProjectCreated={(newProj) => {
+          setProjects((prev) => [newProj, ...prev]);
+          setCurrentProject(newProj);
+        }}
+        showToast={showToast}
+      />
+
+      {currentProject && (
+        <>
+          <CreateTaskModal
+            isOpen={isCreateTaskOpen}
+            onClose={() => setIsCreateTaskOpen(false)}
+            projectId={currentProject.id}
+            initialStatus={createTaskInitialStatus}
+            onTaskCreated={handleTaskCreated}
+            showToast={showToast}
+          />
+
+          <TaskDrawer
+            isOpen={isDrawerOpen}
+            onClose={() => {
+              setIsDrawerOpen(false);
+              setSelectedTask(null);
+            }}
+            task={selectedTask}
+            projectId={currentProject.id}
+            currentRole={currentRole}
+            members={members}
+            onTaskUpdated={handleTaskUpdated}
+            onTaskDeleted={handleTaskDeleted}
+            showToast={showToast}
+          />
+        </>
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
