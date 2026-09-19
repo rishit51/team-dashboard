@@ -1,12 +1,16 @@
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
+from app.core.error_handlers import register_error_handlers
 from app.routes.auth.authentication import auth_router
 from app.routes.membership import membership_router
 from app.routes.project import projects_router
+from app.routes.task_activity_log import activity_router
 from app.routes.tasks import task_router
 
 app = FastAPI()
+
+register_error_handlers(app)
 
 
 def custom_openapi():
@@ -57,3 +61,4 @@ app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(membership_router)
 app.include_router(task_router)
+app.include_router(activity_router)

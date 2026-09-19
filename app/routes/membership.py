@@ -13,7 +13,6 @@ membership_router = APIRouter(prefix="/projects", tags=["memberships"])
 
 @membership_router.post(
     "/{project_id}/members",
-    response_model=MembershipCreate,
     status_code=status.HTTP_201_CREATED,
     dependencies=[
         Depends(require_project_role(UserRole.MANAGER)),
@@ -28,7 +27,7 @@ async def add_member_endpoint(
         member = await add_member(
             session,
             project_id=project_id,
-            user_id=payload.user_id,
+            email=payload.email,
             role=payload.role,
         )
 
@@ -63,7 +62,8 @@ async def get_memberships(
             project_id=membership.project_id,
             user_id=membership.user_id,
             email=email,
+            name=name,
             role=membership.role,
         )
-        for membership, email in memberships
+        for membership, email, name in memberships
     ]

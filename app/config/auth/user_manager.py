@@ -1,3 +1,5 @@
+import os
+
 from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
 from sqlalchemy import Integer
@@ -5,7 +7,7 @@ from sqlalchemy import Integer
 from app.db.db_connection import get_user_db
 from app.db.users import User
 
-SECRET = "SECRET"
+SECRET = os.environ.get("SECRET", "SECRET")
 
 
 class UserManager(IntegerIDMixin, BaseUserManager[User, Integer]):

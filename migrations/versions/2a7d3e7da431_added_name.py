@@ -1,8 +1,8 @@
-"""Schema additions
+"""Added name
 
-Revision ID: 171f294025f0
+Revision ID: 2a7d3e7da431
 Revises:
-Create Date: 2026-09-14 19:10:45.332627
+Create Date: 2026-09-19 18:56:51.364926
 
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "171f294025f0"
+revision: str = "2a7d3e7da431"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -46,6 +46,7 @@ def upgrade() -> None:
         sa.Column(
             "updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
         ),
+        sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("deactivated_at", sa.DateTime(), nullable=True),
         sa.Column("email", sa.String(length=320), nullable=False),
         sa.Column("hashed_password", sa.String(length=1024), nullable=False),

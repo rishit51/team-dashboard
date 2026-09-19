@@ -8,7 +8,7 @@ export function TeamMembersView({
   onMemberAdded,
   showToast,
 }) {
-  const [newUserId, setNewUserId] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
   const [newRole, setNewRole] = useState('team_member');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -17,8 +17,8 @@ export function TeamMembersView({
 
   const handleAddMember = async (e) => {
     e.preventDefault();
-    if (!newUserId.trim()) {
-      setError('User ID is required.');
+    if (!newUserEmail.trim()) {
+      setError('User email is required.');
       return;
     }
 
@@ -26,11 +26,11 @@ export function TeamMembersView({
     setError(null);
     try {
       await api.members.add(projectId, {
-        user_id: newUserId.trim(),
+        email: newUserEmail.trim(),
         role: newRole,
       });
       showToast('New team member added successfully!', 'success');
-      setNewUserId('');
+      setNewUserEmail('');
       setNewRole('team_member');
       onMemberAdded();
     } catch (err) {
@@ -129,15 +129,14 @@ export function TeamMembersView({
                 )}
 
                 <div className="form-group">
-                  <label className="form-label">User ID (Integer)</label>
+                  <label className="form-label">User Email</label>
                   <input
-                    type="number"
-                    min="1"
+                    type='email'
                     required
                     className="form-input"
-                    placeholder="e.g. 2"
-                    value={newUserId}
-                    onChange={(e) => setNewUserId(e.target.value)}
+                    placeholder="e.g. user@example.com"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
                     disabled={loading}
                   />
                 </div>

@@ -5,7 +5,7 @@ from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
 from fastapi_users_db_sqlalchemy.access_token import (
     SQLAlchemyBaseAccessTokenTable,
 )
-from sqlalchemy import DateTime, ForeignKey, Integer, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
 
 from app.db.base import Base
@@ -23,6 +23,8 @@ class User(SQLAlchemyBaseUserTable[int], Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+    name: Mapped[str] = mapped_column(String(length=200), nullable=False)
 
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     assigned_tasks: Mapped[list["Task"]] = relationship(  # noqa: UP037

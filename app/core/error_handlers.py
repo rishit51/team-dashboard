@@ -1,0 +1,29 @@
+# api/error_handlers.py
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+
+from app.core.base_exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(NotFoundError)
+    async def not_found(_: Request, exc: NotFoundError):
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)}
+        )
+
+    @app.exception_handler(ConflictError)
+    async def conflict(_: Request, exc: ConflictError):
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT, content={"detail": str(exc)}
+        )
+
+    @app.exception_handler(PermissionDeniedError)
+    async def forbidden(_: Request, exc: PermissionDeniedError):
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN, content={"detail": str(exc)}
+        )

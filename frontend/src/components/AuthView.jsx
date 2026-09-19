@@ -5,6 +5,7 @@ export function AuthView({ onAuthSuccess, showToast }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [name,setName] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -18,7 +19,7 @@ export function AuthView({ onAuthSuccess, showToast }) {
       return;
     }
 
-    if (mode === 'register' && password !== confirmPassword) {
+    if (mode === 'register' && (password !== confirmPassword || !name)) {
       setError('Passwords do not match.');
       return;
     }
@@ -26,7 +27,7 @@ export function AuthView({ onAuthSuccess, showToast }) {
     setLoading(true);
     try {
       if (mode === 'register') {
-        await api.auth.register(email, password);
+        await api.auth.register(email, password,name);
         showToast('Account created successfully! Logging you in...', 'success');
         // Auto-login after registration
         await api.auth.login(email, password);
@@ -121,7 +122,19 @@ export function AuthView({ onAuthSuccess, showToast }) {
               disabled={loading}
             />
           </div>
+          {mode === 'register' && (
+                      <div className="form-group">
+                        <label className="form-label">Name</label>
+                        <input
 
+                          required
+                          className="form-input"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          disabled={loading}
+                        />
+                      </div>
+                    )}
           {mode === 'register' && (
             <div className="form-group">
               <label className="form-label">Confirm Password</label>

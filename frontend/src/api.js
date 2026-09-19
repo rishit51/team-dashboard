@@ -107,10 +107,10 @@ export const api = {
       return res;
     },
 
-    register: async (email, password) => {
+    register: async (email, password,name) => {
       return await request('/auth/register', {
         method: 'POST',
-        body: { email, password },
+        body: { email, password ,name},
       });
     },
 
@@ -143,10 +143,10 @@ export const api = {
       return await request(`/projects/${projectId}/members`, { method: 'GET' });
     },
 
-    add: async (projectId, { user_id, role }) => {
+    add: async (projectId, { email, role }) => {
       return await request(`/projects/${projectId}/members`, {
         method: 'POST',
-        body: { user_id: Number(user_id), role },
+        body: { email, role },
       });
     },
   },
