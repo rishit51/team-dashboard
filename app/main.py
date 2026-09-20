@@ -5,6 +5,7 @@ from app.core.error_handlers import register_error_handlers
 from app.routes.auth.authentication import auth_router
 from app.routes.membership import membership_router
 from app.routes.project import projects_router
+from app.routes.sprint import sprint_router
 from app.routes.task_activity_log import activity_router
 from app.routes.tasks import task_router
 
@@ -62,3 +63,4 @@ app.include_router(projects_router)
 app.include_router(membership_router)
 app.include_router(task_router)
 app.include_router(activity_router)
+app.include_router(sprint_router)

@@ -31,9 +31,8 @@ class Sprint(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
-    start_date: Mapped[date] = mapped_column(Date, nullable=False)
-    end_date: Mapped[date] = mapped_column(Date, nullable=False)
-
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     tasks: Mapped[list["Task"]] = relationship("Task", back_populates="sprint")  # noqa: UP037
 
     project: Mapped["Project"] = relationship("Project", back_populates="sprints")  # noqa: UP037
@@ -41,5 +40,9 @@ class Sprint(Base):
     __table_args__ = (
         UniqueConstraint("name", "project_id", name="unique_sprint_name_per_project"),
         CheckConstraint("start_date < end_date", name="valid_date_sprints"),
+        CheckConstraint(
+            "(start_date IS NULL) = (end_date IS NULL)",
+            name="sprint_dates_both_or_neither",
+        ),
         Index("idx_sprint_projectId", "project_id"),
     )

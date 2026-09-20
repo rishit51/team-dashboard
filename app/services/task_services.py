@@ -5,11 +5,14 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions.sprints import SprintNotFound
+from app.core.exceptions.tasks import TaskNotFound
 from app.db.project import Project
 from app.db.roles import ProjectMembership
 from app.db.sprints import Sprint
 from app.db.task_activity_log import ActivityAction, TaskActivityLog
 from app.db.tasks import Task, TaskPriority, TaskStatus
+from app.services.sprint_services import get_sprint
 
 
 async def create_task(
@@ -283,6 +286,44 @@ async def soft_delete_task(
         changes={},
     )
     session.add(activity)
+
+    await session.flush()
+    await session.refresh(task)
+
+    return task
+
+
+async def assign_task_to_sprint(
+    session: AsyncSession,
+    *,
+    sprint_id: int | None,
+    task_id: int,
+    actor_id: int,
+    project_id: int,
+) -> Task:
+    """
+    Assign a task to a sprint. Validates the sprint belongs to the project and task belongs to the project
+    """
+    if sprint_id is not None:
+        sprint = await get_sprint(session, sprint_id=sprint_id, project_id=project_id)
+        if sprint is None:
+            raise SprintNotFound(sprint_id)
+
+    task = await get_task(session, task_id=task_id, project_id=project_id)
+    if task is None:
+        raise TaskNotFound(task_id)
+    if task.sprint_id == sprint_id:
+        return task
+
+    activity = TaskActivityLog(
+        task_id=task.id,
+        actor_id=actor_id,
+        action=ActivityAction.MODIFIED,
+        changes={"sprint_id": {"old": task.sprint_id, "new": sprint_id}},
+    )
+    session.add(activity)
+
+    task.sprint_id = sprint_id
 
     await session.flush()
     await session.refresh(task)

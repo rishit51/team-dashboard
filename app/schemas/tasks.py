@@ -40,8 +40,11 @@ class TaskUpdate(BaseModel):
     priority: TaskPriority | None = None
     story_points: int | None = None
     due_date: date | None = None
-    sprint_id: int | None = None
 
 
 class TaskAssign(BaseModel):
     assignee_id: int
+
+
+class TaskSprintAssign(BaseModel):
+    sprint_id: int | None

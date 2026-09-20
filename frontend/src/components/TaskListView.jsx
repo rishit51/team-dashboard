@@ -21,6 +21,7 @@ export function TaskListView({
   members,
   currentRole,
   onSelectTask,
+  onOpenTaskPage,
   onOpenCreateTask,
   onDeleteTask,
 }) {
@@ -137,7 +138,7 @@ export function TaskListView({
                 <th style={{ width: '90px' }}>Points</th>
                 <th style={{ width: '130px' }}>Due Date</th>
                 <th>Assignee</th>
-                <th style={{ width: '120px', textAlign: 'right' }}>Actions</th>
+                <th style={{ width: '170px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -151,10 +152,11 @@ export function TaskListView({
                     </td>
                     <td style={{ fontWeight: 600 }}>
                       <span
-                        onClick={() => onSelectTask(task)}
+                        onClick={() => (onOpenTaskPage ? onOpenTaskPage(task.id) : onSelectTask(task))}
                         style={{ cursor: 'pointer', color: 'var(--text-main)' }}
                         onMouseEnter={(e) => (e.target.style.color = 'var(--primary)')}
                         onMouseLeave={(e) => (e.target.style.color = 'var(--text-main)')}
+                        title="Open Dedicated Task Page"
                       >
                         {task.title}
                       </span>
@@ -195,10 +197,19 @@ export function TaskListView({
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                        {onOpenTaskPage && (
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => onOpenTaskPage(task.id)}
+                            title="Open Dedicated Task Page"
+                          >
+                            Open ↗
+                          </button>
+                        )}
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => onSelectTask(task)}
-                          title="View / Edit Task"
+                          title="Quick Drawer View"
                         >
                           Edit
                         </button>

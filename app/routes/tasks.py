@@ -7,9 +7,16 @@ from app.db.roles import UserRole
 from app.db.tasks import TaskPriority, TaskStatus
 from app.db.users import User
 from app.dependencies.membership import require_project_role
-from app.schemas.tasks import TaskAssign, TaskCreate, TaskRead, TaskUpdate
+from app.schemas.tasks import (
+    TaskAssign,
+    TaskCreate,
+    TaskRead,
+    TaskSprintAssign,
+    TaskUpdate,
+)
 from app.services.task_services import (
     assign_task,
+    assign_task_to_sprint,
     create_task,
     get_task,
     list_tasks,
@@ -157,4 +164,25 @@ async def delete_task_endpoint(
         task_id=task_id,
         project_id=project_id,
         actor_id=user.id,
+    )
+
+
+@task_router.patch(
+    "/{project_id}/tasks/{task_id}/sprint/",
+    response_model=TaskRead,
+    dependencies=[Depends(require_project_role(UserRole.MANAGER))],
+)
+async def assign_sprint_endpoint(
+    project_id: int,
+    task_id: int,
+    payload: TaskSprintAssign,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await assign_task_to_sprint(
+        session,
+        sprint_id=payload.sprint_id,
+        actor_id=user.id,
+        task_id=task_id,
+        project_id=project_id,
     )

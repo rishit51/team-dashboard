@@ -11,6 +11,7 @@ import { TeamMembersView } from './components/TeamMembersView';
 import { CreateProjectModal } from './components/CreateProjectModal';
 import { CreateTaskModal } from './components/CreateTaskModal';
 import { TaskDrawer } from './components/TaskDrawer';
+import { TaskDetailPage } from './components/TaskDetailPage';
 
 export default function App() {
   // Authentication state
@@ -33,6 +34,7 @@ export default function App() {
   const [createTaskInitialStatus, setCreateTaskInitialStatus] = useState('TODO');
   const [selectedTask, setSelectedTask] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [viewingTaskId, setViewingTaskId] = useState(null);
 
   // Toasts
   const [toasts, setToasts] = useState([]);
@@ -123,6 +125,58 @@ export default function App() {
     }
   }, [currentProject, fetchProjectData]);
 
+  // Hash sync for deep linking
+  useEffect(() => {
+    const handleHash = () => {
+      const hash = window.location.hash;
+      if (!hash) {
+        setViewingTaskId(null);
+        return;
+      }
+      const matchTask = hash.match(/task[=-](\d+)/i);
+      if (matchTask) {
+        setViewingTaskId(Number(matchTask[1]));
+      } else {
+        setViewingTaskId(null);
+      }
+
+      const matchProject = hash.match(/project=(\d+)/i);
+      if (matchProject && projects.length > 0) {
+        const found = projects.find((p) => p.id === Number(matchProject[1]));
+        if (found && (!currentProject || currentProject.id !== found.id)) {
+          setCurrentProject(found);
+        }
+      }
+    };
+
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, [projects, currentProject]);
+
+  const handleOpenTaskPage = (taskId) => {
+    setViewingTaskId(taskId);
+    if (currentProject) {
+      window.location.hash = `#project=${currentProject.id}&task=${taskId}`;
+    } else {
+      window.location.hash = `#task-${taskId}`;
+    }
+    setIsDrawerOpen(false);
+  };
+
+  const handleCloseTaskPage = () => {
+    setViewingTaskId(null);
+    if (window.location.hash.includes('task')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
+
+  const handleGoToProjects = () => {
+    setCurrentProject(null);
+    setViewingTaskId(null);
+    window.history.replaceState(null, '', window.location.pathname);
+  };
+
   // Auth Handlers
   const handleAuthSuccess = () => {
     setToken(tokenStorage.get());
@@ -134,6 +188,8 @@ export default function App() {
     setToken(null);
     setUser(null);
     setCurrentProject(null);
+    setViewingTaskId(null);
+    window.history.replaceState(null, '', window.location.pathname);
     showToast('Signed out successfully.', 'info');
   };
 
@@ -205,9 +261,15 @@ export default function App() {
         currentProject={currentProject}
         currentRole={currentRole}
         activeTab={activeTab}
-        onTabChange={setActiveTab}
-        onSelectProject={(proj) => setCurrentProject(proj)}
-        onGoToProjects={() => setCurrentProject(null)}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          handleCloseTaskPage();
+        }}
+        onSelectProject={(proj) => {
+          setCurrentProject(proj);
+          setViewingTaskId(null);
+        }}
+        onGoToProjects={handleGoToProjects}
         onLogout={handleLogout}
       />
 
@@ -216,7 +278,10 @@ export default function App() {
           <ProjectsHubView
             projects={projects}
             loading={loadingProjects}
-            onSelectProject={(proj) => setCurrentProject(proj)}
+            onSelectProject={(proj) => {
+              setCurrentProject(proj);
+              setViewingTaskId(null);
+            }}
             onOpenCreateModal={() => setIsCreateProjectOpen(true)}
           />
         ) : loadingProjectData ? (
@@ -224,6 +289,21 @@ export default function App() {
             <div className="brand-icon" style={{ animation: 'pulseGlow 1.5s infinite' }}>⚡</div>
             <p>Loading project workspace...</p>
           </div>
+        ) : viewingTaskId ? (
+          <TaskDetailPage
+            projectId={currentProject.id}
+            taskId={viewingTaskId}
+            currentRole={currentRole}
+            members={members}
+            currentProject={currentProject}
+            onBack={handleCloseTaskPage}
+            onTaskUpdated={handleTaskUpdated}
+            onTaskDeleted={(id) => {
+              handleTaskDeleted(id);
+              handleCloseTaskPage();
+            }}
+            showToast={showToast}
+          />
         ) : (
           <>
             {activeTab === 'board' && (
@@ -233,6 +313,7 @@ export default function App() {
                 currentRole={currentRole}
                 projectId={currentProject.id}
                 onSelectTask={handleSelectTask}
+                onOpenTaskPage={handleOpenTaskPage}
                 onOpenCreateTask={handleOpenCreateTask}
                 onTaskUpdated={handleTaskUpdated}
                 showToast={showToast}
@@ -245,6 +326,7 @@ export default function App() {
                 members={members}
                 currentRole={currentRole}
                 onSelectTask={handleSelectTask}
+                onOpenTaskPage={handleOpenTaskPage}
                 onOpenCreateTask={handleOpenCreateTask}
                 onDeleteTask={handleDeleteTaskQuick}
               />
@@ -295,6 +377,7 @@ export default function App() {
             projectId={currentProject.id}
             currentRole={currentRole}
             members={members}
+            onOpenTaskPage={handleOpenTaskPage}
             onTaskUpdated={handleTaskUpdated}
             onTaskDeleted={handleTaskDeleted}
             showToast={showToast}

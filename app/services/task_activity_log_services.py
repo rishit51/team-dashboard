@@ -44,4 +44,4 @@ async def list_tasks_activity(
     )
     result = await session.execute(query)
 
-    return list(result.all())
+    return list(result.all())  # type: ignore

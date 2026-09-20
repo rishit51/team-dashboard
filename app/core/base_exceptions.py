@@ -13,3 +13,7 @@ class ConflictError(DomainError):
 
 class PermissionDeniedError(DomainError):
     pass
+
+
+class ValidationError(DomainError):
+    pass

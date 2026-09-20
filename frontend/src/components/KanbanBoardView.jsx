@@ -15,6 +15,7 @@ export function KanbanBoardView({
   currentRole,
   projectId,
   onSelectTask,
+  onOpenTaskPage,
   onOpenCreateTask,
   onTaskUpdated,
   showToast,
@@ -174,23 +175,52 @@ export function KanbanBoardView({
                         onClick={() => onSelectTask(task)}
                       >
                         <div className="task-card-top">
-                          <span className={`badge ${getPriorityBadgeClass(task.priority)}`}>
-                            {task.priority}
-                          </span>
-                          {task.story_points !== null && (
-                            <span
-                              style={{
-                                fontSize: '0.75rem',
-                                color: 'var(--text-faint)',
-                                fontFamily: 'var(--font-mono)',
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <span className={`badge ${getPriorityBadgeClass(task.priority)}`}>
+                              {task.priority}
+                            </span>
+                            {task.story_points !== null && (
+                              <span
+                                style={{
+                                  fontSize: '0.75rem',
+                                  color: 'var(--text-faint)',
+                                  fontFamily: 'var(--font-mono)',
+                                }}
+                              >
+                                {task.story_points} pts
+                              </span>
+                            )}
+                          </div>
+
+                          {onOpenTaskPage && (
+                            <button
+                              type="button"
+                              className="btn-icon btn-sm"
+                              style={{ width: '24px', height: '24px', fontSize: '0.75rem', padding: 0 }}
+                              title="Open Dedicated Task Page"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenTaskPage(task.id);
                               }}
                             >
-                              {task.story_points} pts
-                            </span>
+                              ↗
+                            </button>
                           )}
                         </div>
 
-                        <div className="task-card-title">{task.title}</div>
+                        <div
+                          className="task-card-title"
+                          onClick={(e) => {
+                            if (onOpenTaskPage) {
+                              e.stopPropagation();
+                              onOpenTaskPage(task.id);
+                            }
+                          }}
+                          style={{ cursor: 'pointer' }}
+                          title="Click to open dedicated task page"
+                        >
+                          {task.title}
+                        </div>
 
                         {task.description && (
                           <p

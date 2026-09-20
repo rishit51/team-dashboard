@@ -24,6 +24,7 @@ export function TaskDrawer({
   members,
   isOpen,
   onClose,
+  onOpenTaskPage,
   onTaskUpdated,
   onTaskDeleted,
   showToast,
@@ -136,7 +137,22 @@ export function TaskDrawer({
             </span>
             <h2 style={{ fontSize: '1.25rem', marginTop: '0.2rem' }}>Task Details</h2>
           </div>
-          <button className="btn-icon" onClick={onClose}>✕</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {onOpenTaskPage && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                title="Open Dedicated Task Page"
+                onClick={() => {
+                  onClose();
+                  onOpenTaskPage(task.id);
+                }}
+              >
+                Open Full Page ↗
+              </button>
+            )}
+            <button className="btn-icon" onClick={onClose}>✕</button>
+          </div>
         </div>
 
         <div className="drawer-body">

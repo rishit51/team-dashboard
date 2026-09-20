@@ -1,8 +1,8 @@
-"""Added name
+"""Some changes
 
-Revision ID: 2a7d3e7da431
+Revision ID: 2e102c01a7f3
 Revises:
-Create Date: 2026-09-19 18:56:51.364926
+Create Date: 2026-09-20 13:06:43.650569
 
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "2a7d3e7da431"
+revision: str = "2e102c01a7f3"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -95,8 +95,12 @@ def upgrade() -> None:
         sa.Column(
             "updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False
         ),
-        sa.Column("start_date", sa.Date(), nullable=False),
-        sa.Column("end_date", sa.Date(), nullable=False),
+        sa.Column("start_date", sa.Date(), nullable=True),
+        sa.Column("end_date", sa.Date(), nullable=True),
+        sa.CheckConstraint(
+            "(start_date IS NULL) = (end_date IS NULL)",
+            name="sprint_dates_both_or_neither",
+        ),
         sa.CheckConstraint("start_date < end_date", name="valid_date_sprints"),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),

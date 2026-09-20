@@ -6,6 +6,7 @@ from app.core.base_exceptions import (
     ConflictError,
     NotFoundError,
     PermissionDeniedError,
+    ValidationError,
 )
 
 
@@ -26,4 +27,11 @@ def register_error_handlers(app: FastAPI) -> None:
     async def forbidden(_: Request, exc: PermissionDeniedError):
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN, content={"detail": str(exc)}
+        )
+
+    @app.exception_handler(ValidationError)
+    async def validation(_: Request, exc: ValidationError):
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={"detail": str(exc)},
         )

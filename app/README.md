@@ -6,14 +6,15 @@ The `app/` directory contains the backend implementation for a **Team Dashboard 
 
 ### Key Technology Stack within `app/`:
 - **Web Framework**: FastAPI (Asynchronous ASGI application)
-- **Database & ORM**: PostgreSQL, SQLAlchemy 2.0 (Async with `asyncpg`, sync fallback with `psycopg2`)
+- **Database & ORM**: PostgreSQL, SQLAlchemy 2.0 (Pure asynchronous engine with `asyncpg`)
 - **Authentication**: `fastapi-users` utilizing a database-backed opaque token strategy (`DatabaseStrategy`, stored in the `accesstoken` table, 1-hour expiration)
 - **Data Validation & Serialization**: Pydantic v2
+- **Error Handling**: Centralized domain exception hierarchy (`app/core/base_exceptions.py`, `app/core/exceptions/`) with registered FastAPI error handlers (`app/core/error_handlers.py`)
 - **Architecture Pattern**: Layered Service-Repository Pattern:
   $$\text{HTTP Request} \longrightarrow \text{Routes} \longrightarrow \text{Dependencies (RBAC/Auth)} \longrightarrow \text{Services} \longrightarrow \text{SQLAlchemy Models (PostgreSQL)}$$
 
-### Current Overall Progress: **~68% Complete**
-The core foundational domain—**Authentication, Projects, Project Memberships, and Task CRUD with Audit Logging**—is well-architected and functional. However, several data models (**Sprints**, **Comments**, and **Task Activity Logs**) have been modeled at the database layer but lack corresponding service layers, schemas, and API endpoints.
+### Current Overall Progress: **~90% Complete**
+The core foundational domains—**Authentication with user names, Projects, Project Memberships (by email), Sprints (full CRUD, validation, sorting & filtering), Task CRUD with Audit Logging & Sprint linking, and Task Activity History Retrieval**—are well-architected and functional. The remaining unaddressed data model at the application layer is **Comments** (present in DB models, but awaiting routes/services).
 
 ---
 
@@ -22,43 +23,62 @@ The core foundational domain—**Authentication, Projects, Project Memberships, 
 ```
 app/
 ├── __init__.py                  # Environment initialization (loads .env)
-├── main.py                      # FastAPI application entry point & OpenAPI config
+├── main.py                      # FastAPI application entry point, router mounting & error handlers
 ├── config/
 │   ├── __init__.py
 │   └── auth/                    # Authentication configuration
 │       ├── __init__.py
 │       ├── backend.py           # Bearer transport & database strategy binding
 │       ├── strategy.py          # Database-backed token strategy (1-hr TTL)
-│       ├── user_manager.py      # Custom UserManager with event hooks
+│       ├── user_manager.py      # Custom UserManager with event hooks (name logging)
 │       └── users.py             # FastAPIUsers instance & current_user dependency
+├── core/                        # Centralized exceptions & application error handling
+│   ├── __init__.py
+│   ├── base_exceptions.py       # DomainError, NotFoundError, ConflictError, PermissionDeniedError, ValidationError
+│   ├── error_handlers.py        # Global exception handler registration
+│   ├── generic_enums.py         # SortOrder enum (asc/desc)
+│   ├── sentinels.py             # UNSET sentinel for partial updates
+│   └── exceptions/              # Domain-specific typed exceptions
+│       ├── __init__.py
+│       ├── projects.py          # ProjectNotFound, AlreadyMember, ProjectExists
+│       ├── sprints.py           # SprintNotFound, SprintDurationError, SprintNameEmpty, SprintDatesIncomplete, SprintNameTaken
+│       ├── tasks.py             # TaskNotFound
+│       └── users.py             # UserNotFound
 ├── db/                          # Database connection & SQLAlchemy models
 │   ├── __init__.py              # Central model exports
 │   ├── base.py                  # DeclarativeBase foundation
-│   ├── db_connection.py         # Async/Sync engine, sessions & DB providers
-│   ├── users.py                 # User & AccessToken models
+│   ├── db_connection.py         # Async engine (asyncpg), session factory & DB providers
+│   ├── users.py                 # User (with name column) & AccessToken models
 │   ├── roles.py                 # UserRole Enum & ProjectMembership model
 │   ├── project.py               # Project model
-│   ├── sprints.py               # Sprint model with date constraints
+│   ├── sprints.py               # Sprint model with start/end date constraints
 │   ├── tasks.py                 # Task model, TaskStatus & TaskPriority Enums
 │   ├── comments.py              # Comment model for tasks
 │   └── task_activity_log.py     # TaskActivityLog model & ActivityAction Enum
 ├── dependencies/
 │   └── membership.py            # RBAC dependency factory (require_project_role)
 ├── schemas/                     # Pydantic v2 DTOs / Request & Response schemas
-│   ├── user.py                  # UserRead, UserCreate, UserUpdate
+│   ├── user.py                  # UserRead (includes name), UserCreate (includes name), UserUpdate
 │   ├── project.py               # ProjectCreate, ProjectRead
-│   ├── membership.py            # MembershipCreate, MembershipRead
-│   └── tasks.py                 # TaskCreate, TaskRead, TaskUpdate, TaskAssign
+│   ├── membership.py            # MembershipCreate (by email), MembershipRead (includes name)
+│   ├── sprints.py               # SprintCreate, SprintRead, SprintUpdate, SprintList
+│   ├── tasks.py                 # TaskCreate, TaskRead, TaskUpdate, TaskAssign, TaskSprintAssign
+│   └── task_activity_log.py     # TaskActivityLogRead
 ├── services/                    # Business logic & transactional operations
 │   ├── project_services.py      # Project creation & querying
-│   ├── membership_services.py   # Membership assignment & member listing
-│   └── task_services.py         # Task lifecycle, assignment, diffing & audit logging
+│   ├── membership_services.py   # Membership assignment (by email) & member listing
+│   ├── sprint_services.py       # Sprint CRUD, status filtering, sorting & validation
+│   ├── task_services.py         # Task lifecycle, assignment, sprint linking, diffing & audit logging
+│   ├── task_activity_log_services.py # Task audit trail querying
+│   └── user_services.py         # User search (by name or email)
 └── routes/                      # API endpoint definitions (Routers)
     ├── auth/
     │   └── authentication.py    # /auth login, logout, and register routes
     ├── project.py               # /projects endpoints
     ├── membership.py            # /projects/{project_id}/members endpoints
+    ├── sprint.py                # /projects/{project_id}/sprints endpoints
     ├── tasks.py                 # /projects/{project_id}/tasks endpoints
+    ├── task_activity_log.py     # /projects/{project_id}/tasks/{task_id}/activity endpoints
     └── learning.py              # Scratch/educational endpoints (disabled in main.py)
 ```
 
@@ -68,38 +88,60 @@ app/
 
 ### 3.1. Application Entry Point (`app/main.py`)
 - **App Instance**: Initializes `FastAPI()`.
+- **Error Handling**: Registers global domain exception handlers via `register_error_handlers(app)`.
 - **OpenAPI Customization**: Contains a custom `custom_openapi()` hook that overrides auto-generated OAuth2 schemes with an explicit HTTP Bearer scheme (`BearerAuth`), noting that tokens are opaque database tokens rather than client-decoded JWTs.
 - **Root Endpoint**: `GET /` returning `{"data": "Hello World!"}`.
 - **Active Routers**:
   - `auth_router` (`/auth`)
   - `projects_router` (`/projects`)
   - `membership_router` (`/projects/{project_id}/members`)
+  - `sprint_router` (`/projects/{project_id}/sprints`)
   - `task_router` (`/projects/{project_id}/tasks`)
+  - `activity_router` (`/projects/{project_id}/tasks/{task_id}/activity`)
   - *(Note: `learning_router` is commented out).*
 
-### 3.2. Authentication & User Management (`app/config/auth/`, `app/schemas/user.py`, `app/routes/auth/`)
+### 3.2. Centralized Exception & Error Handling (`app/core/`)
+- **Base Hierarchy (`app/core/base_exceptions.py`)**:
+  - `DomainError`: Base class for all domain-specific errors.
+  - `NotFoundError`: Mapped to HTTP `404 Not Found`.
+  - `ConflictError`: Mapped to HTTP `409 Conflict`.
+  - `PermissionDeniedError`: Mapped to HTTP `403 Forbidden`.
+  - `ValidationError`: Mapped to HTTP `422 Unprocessable Entity`.
+- **Domain Exceptions (`app/core/exceptions/`)**:
+  - `projects.py`: `ProjectNotFound`, `AlreadyMember`, `ProjectExists`.
+  - `sprints.py`: `SprintNotFound`, `SprintDurationError`, `SprintNameEmpty`, `SprintDatesIncomplete`, `SprintNameTaken`.
+  - `tasks.py`: `TaskNotFound`.
+  - `users.py`: `UserNotFound`.
+- **Shared Helpers & Enums (`app/core/`)**:
+  - `generic_enums.py`: `SortOrder` (`asc`, `desc`).
+  - `sentinels.py`: `UNSET` singleton to cleanly distinguish between missing and explicitly `None` payload fields in partial updates.
+- **Global Error Handlers (`app/core/error_handlers.py`)**:
+  - Automatically translates domain exceptions into standard JSON error envelopes (`{"detail": "..."}`) with appropriate HTTP status codes, keeping route and service code free of raw `HTTPException` boilerplates.
+
+### 3.3. Authentication & User Management (`app/config/auth/`, `app/schemas/user.py`, `app/routes/auth/`, `app/services/user_services.py`)
 - **Mechanism**: Implements `fastapi-users` with `SQLAlchemyUserDatabase` and `SQLAlchemyAccessTokenDatabase`.
+- **Model Enhancements**: `User` model includes `name: Mapped[str]` (`String(200)`).
 - **Strategy**: `DatabaseStrategy` with `lifetime_seconds=3600` (tokens stored in DB).
 - **Hooks**: `UserManager` defines callbacks:
-  - `on_after_register`: Logs user registration.
+  - `on_after_register`: Logs user registration including user name.
   - `on_after_forgot_password`: Logs reset token.
   - `on_after_request_verify`: Logs verification token.
 - **Exposed Routes**:
   - `POST /auth/login` (Standard username/password form-encoded or JSON body returning bearer token).
   - `POST /auth/logout` (Revokes the current token in DB).
-  - `POST /auth/register` (Registers a new user; default flags `is_active=True`, `is_superuser=False`, `is_verified=False`).
+  - `POST /auth/register` (Registers a new user with `email`, `password`, and `name`; default flags `is_active=True`, `is_superuser=False`, `is_verified=False`).
+- **User Services**:
+  - `search_users(session, query, limit)`: Performs case-insensitive matching across `name` and `email` for user lookups.
 - **Shortcomings**:
-  - `SECRET = "SECRET"` is hardcoded in both [backend.py](file:///home/labuser/Desktop/3233577-team-dashboard/app/config/auth/backend.py#L5) and [user_manager.py](file:///home/labuser/Desktop/3233577-team-dashboard/app/config/auth/user_manager.py#L8) rather than reading from environment variables.
+  - `SECRET = "SECRET"` is hardcoded in both [backend.py](file:///home/hp/Downloads/team-dashboard/project/app/config/auth/backend.py#L5) and [user_manager.py](file:///home/hp/Downloads/team-dashboard/project/app/config/auth/user_manager.py#L8) rather than reading from environment variables.
   - The password reset router (`get_reset_password_router`), verify router (`get_verify_router`), and users router (`get_users_router`) are not mounted.
 
-### 3.3. Database Infrastructure (`app/db/db_connection.py`, `app/db/base.py`)
-- **Engines**:
-  - Synchronous engine (`create_engine`) connecting via `psycopg2` to `postgresql+psycopg2://...:8050/inventory` (provides `get_db`).
-  - Asynchronous engine (`create_async_engine`) connecting via `asyncpg` to `postgresql+asyncpg://...:8050/inventory` (provides `get_async_session`).
+### 3.4. Database Infrastructure (`app/db/db_connection.py`, `app/db/base.py`)
+- **Engine**: Pure asynchronous engine (`create_async_engine`) connecting via `asyncpg` to `postgresql+asyncpg://...:8050/inventory` (provides `get_async_session`). Synchronous engine and session definitions have been deprecated and removed.
 - **Session Lifecycle**: `get_async_session()` uses an async context manager that automatically invokes `await session.commit()` on success and `await session.rollback()` on exception.
 - **Model Registry**: `app/db/__init__.py` imports all models (`Base`, `User`, `AccessToken`, `Project`, `ProjectMembership`, `Sprint`, `Task`, `Comment`, `TaskActivityLog`) ensuring proper SQLAlchemy metadata resolution.
 
-### 3.4. Role-Based Access Control (RBAC) & Dependencies (`app/dependencies/membership.py`)
+### 3.5. Role-Based Access Control (RBAC) & Dependencies (`app/dependencies/membership.py`)
 - **Roles Defined**:
   - `UserRole.MANAGER` ("manager")
   - `UserRole.TEAM_MEMBER` ("team_member")
@@ -110,7 +152,7 @@ app/
   - If a specific role is demanded (e.g. `MANAGER`) and the user does not possess it, rejects with `403 Forbidden` (`"You do not have the required role"`).
   - Used as an endpoint dependency across all project-scoped routes.
 
-### 3.5. Project Domain (`app/db/project.py`, `app/schemas/project.py`, `app/services/project_services.py`, `app/routes/project.py`)
+### 3.6. Project Domain (`app/db/project.py`, `app/schemas/project.py`, `app/services/project_services.py`, `app/routes/project.py`)
 - **Model**: `Project` with unique `name`, `description`, timestamps, and relationships to `tasks` and `sprints`.
 - **Implemented Functionality**:
   - **Create Project** (`POST /projects`): Creates the project and atomically assigns the creator as `MANAGER` in `project_membership`. Handles unique name collisions gracefully with `409 Conflict`.
@@ -120,16 +162,30 @@ app/
   - No `PATCH /projects/{project_id}` (update project metadata).
   - No `DELETE /projects/{project_id}` (delete/archive project).
 
-### 3.6. Project Membership Domain (`app/db/roles.py`, `app/schemas/membership.py`, `app/services/membership_services.py`, `app/routes/membership.py`)
+### 3.7. Project Membership Domain (`app/db/roles.py`, `app/schemas/membership.py`, `app/services/membership_services.py`, `app/routes/membership.py`)
 - **Model**: `ProjectMembership` with `user_id`, `project_id`, `role`, and unique constraint `uq_user_project_membership`.
 - **Implemented Functionality**:
-  - **Add Member** (`POST /projects/{project_id}/members`): Restricted to project `MANAGER`. Validates that the project exists and the user is not already a member (raises `409 Conflict` if already present).
-  - **List Members** (`GET /projects/{project_id}/members`): Accessible to any member (`MANAGER` or `TEAM_MEMBER`). Joins `User.email` to return membership details with user identity.
+  - **Add Member** (`POST /projects/{project_id}/members`): Restricted to project `MANAGER`. Accepts `email` and `role` (`MembershipCreate`). Resolves user by normalized email (raises `UserNotFound` if nonexistent) and assigns membership using savepoints (`AlreadyMember` on conflict).
+  - **List Members** (`GET /projects/{project_id}/members`): Accessible to any project member (`MANAGER` or `TEAM_MEMBER`). Joins `User.email` and `User.name` to return membership details with user identity (`MembershipRead`).
 - **Missing Features**:
   - No endpoint to remove a member (`DELETE /projects/{project_id}/members/{user_id}`).
   - No endpoint to modify a member's role (`PATCH /projects/{project_id}/members/{user_id}`).
 
-### 3.7. Task Management Domain (`app/db/tasks.py`, `app/schemas/tasks.py`, `app/services/task_services.py`, `app/routes/tasks.py`)
+### 3.8. Sprints Domain (`app/db/sprints.py`, `app/schemas/sprints.py`, `app/services/sprint_services.py`, `app/routes/sprint.py`)
+- **Model**: `Sprint` entity with:
+  - `name`: Sprint title (unique per project via `unique_sprint_name_per_project`).
+  - `project_id`: Foreign key referencing `Project.id`.
+  - `start_date`, `end_date`: Optional dates enforced by `valid_date_sprints` (`start_date < end_date`) and `sprint_dates_both_or_neither` (`(start_date IS NULL) = (end_date IS NULL)`).
+  - Relationships to `Project` and `Task`.
+- **Current Status**: **100% Complete**.
+- **Implemented Functionality**:
+  - **Create Sprint** (`POST /projects/{project_id}/sprints`): Restricted to `MANAGER`. Accepts `name`, optional `start_date`, `end_date`. Validates date intervals and non-empty name; handles duplicate names via `SprintNameTaken` (`409 Conflict`).
+  - **List Sprints** (`GET /projects/{project_id}/sprints`): Accessible to any member. Supports status filtering (`upcoming`, `active`, `completed`), ordering (`created_at`, `start_date`, `end_date`, `name`), direction (`asc`, `desc`), and pagination (`limit`, `offset`). Returns `SprintList` with total count.
+  - **Get Sprint** (`GET /projects/{project_id}/sprints/{sprint_id}`): Accessible to any member. Returns `SprintRead` or `SprintNotFound` (`404`).
+  - **Update Sprint** (`PATCH /projects/{project_id}/sprints/{sprint_id}`): Restricted to `MANAGER`. Partial updates supported via `UNSET` sentinels for `name`, `start_date`, and `end_date` with constraint validation.
+  - **Delete Sprint** (`DELETE /projects/{project_id}/sprints/{sprint_id}`): Restricted to `MANAGER`. Deletes sprint record and returns `204 No Content`.
+
+### 3.9. Task Management Domain (`app/db/tasks.py`, `app/schemas/tasks.py`, `app/services/task_services.py`, `app/routes/tasks.py`)
 - **Model**: Rich `Task` entity with:
   - `status`: `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `BLOCKED`, `DONE`, `CANCELLED`
   - `priority`: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`
@@ -140,25 +196,22 @@ app/
   - **Create Task** (`POST /projects/{project_id}/tasks`): Creates task with default `TODO` status and `MEDIUM` priority; validates that the referenced `sprint_id` belongs to the project; writes a `CREATED` activity log entry.
   - **List Tasks** (`GET /projects/{project_id}/tasks`): Lists non-deleted tasks with filters (`status`, `priority`, `sprint_id`) and pagination (`limit`, `offset`), sorted newest first.
   - **Get Task** (`GET /projects/{project_id}/tasks/{task_id}`): Retrieves a single task ensuring it matches `project_id`.
-  - **Update Task** (`PATCH /projects/{project_id}/tasks/{task_id}`): Updates arbitrary fields (excluding assignee); validates sprint ownership; automatically sets `completed_at = now()` when transitioning to `DONE` and clears it when transitioning away; records an audit log with field-by-field `"old"` vs `"new"` JSON diff.
+  - **Update Task** (`PATCH /projects/{project_id}/tasks/{task_id}`): Updates arbitrary fields (excluding assignee and sprint); automatically sets `completed_at = now()` when transitioning to `DONE` and clears it when transitioning away; records an audit log with field-by-field `"old"` vs `"new"` JSON diff.
   - **Assign Task** (`PATCH /projects/{project_id}/tasks/{task_id}/assignee`): Restricted to `MANAGER`; verifies that assignee is a project member; writes an `ASSIGNED` activity log.
+  - **Assign / Move Task to Sprint** (`PATCH /projects/{project_id}/tasks/{task_id}/sprint/`): Restricted to `MANAGER`; accepts `sprint_id` (or `null` to unassign); validates sprint project ownership; records a `MODIFIED` activity log with sprint diff.
   - **Soft-Delete Task** (`DELETE /projects/{project_id}/tasks/{task_id}`): Restricted to `MANAGER`; sets `deleted_at`; writes a `DELETED` activity log.
 
-### 3.8. Sprints Domain (`app/db/sprints.py`)
-- **Model**: `Sprint` table exists with `name`, `project_id`, `start_date`, `end_date`, a unique constraint on `(name, project_id)`, and a check constraint `start_date < end_date`.
-- **Current Status**: **20% (Model only)**.
-  - While tasks reference `sprint_id` and `task_services` validates sprint existence, **no routes, schemas, or service functions exist to create, list, view, update, or delete sprints**.
+### 3.10. Task Activity Logs (Audit Trail) Domain (`app/db/task_activity_log.py`, `app/schemas/task_activity_log.py`, `app/services/task_activity_log_services.py`, `app/routes/task_activity_log.py`)
+- **Model**: `TaskActivityLog` records `task_id`, `actor_id`, `action` (`CREATED`, `MODIFIED`, `ASSIGNED`, `DELETED`), `changes` (`JSONB`), and `created_at`.
+- **Current Status**: **100% Complete**.
+  - `task_services.py` writes audit entries during every task mutation (creation, modification, assignment, sprint assignment, deletion).
+  - `list_tasks_activity()` queries audit records, joins `User.name` as `actor_name`, verifies non-deleted task ownership, and orders entries descending by `created_at`.
+  - `GET /projects/{project_id}/tasks/{task_id}/activity`: Endpoint exposed and secured via `require_project_role()`, returning `list[TaskActivityLogRead]`.
 
-### 3.9. Comments Domain (`app/db/comments.py`)
+### 3.11. Comments Domain (`app/db/comments.py`)
 - **Model**: `Comment` table exists with `task_id`, `author_id`, `body`, `created_at`, `updated_at`, `deleted_at`, and an index on `(task_id, created_at)`.
 - **Current Status**: **15% (Model only)**.
   - **No routes, schemas, or service functions exist** to add, view, or manage comments on tasks.
-
-### 3.10. Task Activity Logs (Audit Trail) Domain (`app/db/task_activity_log.py`)
-- **Model**: `TaskActivityLog` records `task_id`, `actor_id`, `action` (`CREATED`, `MODIFIED`, `ASSIGNED`, `DELETED`), `changes` (`JSONB`), and `created_at`.
-- **Current Status**: **40% (Logging works, but no read API)**.
-  - `task_services.py` writes audit entries during every task mutation.
-  - **No endpoints or services exist** to query or retrieve the audit trail for a task.
 
 ---
 
@@ -167,36 +220,44 @@ app/
 | HTTP Method | Path | Required Auth / Role | Description | Implemented? |
 |---|---|---|---|:---:|
 | `GET` | `/` | Public | Health / Welcome check | Yes |
-| `POST` | `/auth/register` | Public | Register new user account | Yes |
+| `POST` | `/auth/register` | Public | Register new user account (with `name`) | Yes |
 | `POST` | `/auth/login` | Public | Authenticate and obtain bearer token | Yes |
 | `POST` | `/auth/logout` | Authenticated User | Revoke active access token | Yes |
 | `POST` | `/projects` | Authenticated User | Create project (creator becomes `MANAGER`) | Yes |
 | `GET` | `/projects` | Authenticated User | List projects accessible to user | Yes |
-| `POST` | `/projects/{project_id}/members` | Project `MANAGER` | Add a member with role | Yes |
-| `GET` | `/projects/{project_id}/members` | Any Project Member | List members and their emails | Yes |
+| `POST` | `/projects/{project_id}/members` | Project `MANAGER` | Add a member by email with role | Yes |
+| `GET` | `/projects/{project_id}/members` | Any Project Member | List members with names and emails | Yes |
+| `POST` | `/projects/{project_id}/sprints` | Project `MANAGER` | Create a new sprint | Yes |
+| `GET` | `/projects/{project_id}/sprints` | Any Project Member | List sprints (status filter, sort, pagination) | Yes |
+| `GET` | `/projects/{project_id}/sprints/{sprint_id}` | Any Project Member | Retrieve sprint details | Yes |
+| `PATCH` | `/projects/{project_id}/sprints/{sprint_id}` | Project `MANAGER` | Update sprint name and dates | Yes |
+| `DELETE` | `/projects/{project_id}/sprints/{sprint_id}` | Project `MANAGER` | Delete sprint | Yes |
 | `POST` | `/projects/{project_id}/tasks` | Any Project Member | Create a new task | Yes |
 | `GET` | `/projects/{project_id}/tasks` | Any Project Member | Filter & list tasks (pagination supported) | Yes |
 | `GET` | `/projects/{project_id}/tasks/{task_id}` | Any Project Member | Retrieve specific task details | Yes |
 | `PATCH` | `/projects/{project_id}/tasks/{task_id}` | Any Project Member | Update task attributes & status | Yes |
 | `PATCH` | `/projects/{project_id}/tasks/{task_id}/assignee` | Project `MANAGER` | Assign/unassign task to member | Yes |
+| `PATCH` | `/projects/{project_id}/tasks/{task_id}/sprint/` | Project `MANAGER` | Assign/unassign task to sprint | Yes |
 | `DELETE` | `/projects/{project_id}/tasks/{task_id}` | Project `MANAGER` | Soft-delete a task | Yes |
+| `GET` | `/projects/{project_id}/tasks/{task_id}/activity` | Any Project Member | Retrieve task audit history & activity log | Yes |
 
 ---
 
 ## 5. Progress Assessment & Scorecard
 
 ```
-[=============================         ] 68% Overall Progress
+[====================================  ] 90% Overall Progress
 ```
 
 | Module / Area | DB Model | Schemas | Service Layer | Routes / Endpoints | Overall Completion |
 |---|:---:|:---:|:---:|:---:|:---:|
-| **Auth & Users** | Complete | Partial | Integrated (`fastapi-users`) | Partial (Login/Register/Logout only) | **75%** |
+| **Auth & Users** | Complete | Complete | Integrated (`fastapi-users`) + Search | Partial (Login/Register/Logout only) | **80%** |
 | **Projects** | Complete | Partial | Partial (Create/List only) | Partial (Create/List only) | **70%** |
-| **Project Memberships** | Complete | Complete | Partial (Add/List only) | Partial (Add/List only) | **70%** |
-| **Tasks** | Complete | Complete | Complete | Complete (Full CRUD + Assign) | **85%** |
-| **Task Activity Logs** | Complete | None | Partial (Write only) | None | **40%** |
-| **Sprints** | Complete | None | None | None | **20%** |
+| **Project Memberships** | Complete | Complete | Partial (Add by email / List) | Partial (Add/List only) | **75%** |
+| **Sprints** | Complete | Complete | Complete | Complete (Full CRUD + Filters) | **100%** |
+| **Tasks** | Complete | Complete | Complete | Complete (Full CRUD + Assign + Sprint Assign) | **90%** |
+| **Task Activity Logs** | Complete | Complete | Complete | Complete (`GET .../activity`) | **100%** |
+| **Core Error Handling** | N/A | N/A | Complete | Complete (Global exception handlers) | **100%** |
 | **Comments** | Complete | None | None | None | **15%** |
 | **Learning / Sandbox** | N/A | N/A | N/A | Disabled (Commented out) | **N/A** |
 
@@ -204,37 +265,23 @@ app/
 
 ## 6. Identified Deficiencies & Technical Debt
 
-1. **Security Vulnerability - Hardcoded Secrets**:
-   - In `app/config/auth/backend.py` (Line 5) and `app/config/auth/user_manager.py` (Line 8), `SECRET = "SECRET"` is hardcoded instead of pulling from environment variables (`SECRET_KEY` in `.env`).
-2. **Missing Sprint Management APIs**:
-   - The database schema enforces sprint integrity, but users cannot create sprints via the API.
-3. **Missing Commenting APIs**:
+1. **Missing Commenting APIs**:
    - The `comments` table is ready with CASCADE constraints, but no discussion or commenting endpoints are exposed.
-4. **Audit Trail is "Write-Only"**:
-   - Changes are diligently captured into `task_activity_logs` in JSONB format, but no endpoint allows managers or team members to view a task's activity history.
-5. **Incomplete Project & Membership CRUD**:
+2. **Incomplete Project & Membership CRUD**:
    - Projects cannot be updated or deleted.
    - Project members cannot be removed or have their roles altered.
-6. **Task Filtering Limitations**:
+3. **Task Filtering Limitations**:
    - `list_tasks` supports filtering by `status`, `priority`, and `sprint_id`, but lacks filtering by `assignee_id` (a critical feature for personal task views).
-7. **Database Configuration Inconsistency**:
+4. **Database Configuration Inconsistency**:
    - `app/db/db_connection.py` defaults to `POSTGRES_DB = "inventory"` on port `8050`, which appears to be a legacy copy-paste from an inventory management project.
 
 ---
 
 ## 7. Recommended Implementation Roadmap
 
-1. **Phase 1: Security & Config Hardening**
-   - Bind `SECRET` in auth modules to `os.environ.get("SECRET_KEY")`.
-   - Update `POSTGRES_DB` default to reflect the team dashboard domain.
-2. **Phase 2: Complete the Sprint Subsystem**
-   - Implement `app/schemas/sprints.py` (`SprintCreate`, `SprintRead`, `SprintUpdate`).
-   - Implement `app/services/sprint_services.py` (CRUD operations and active sprint status).
-   - Implement `app/routes/sprints.py` under `/projects/{project_id}/sprints`.
-3. **Phase 3: Implement Comments & Activity Feed**
+1. **Phase 1: Implement Task Comments Subsystem**
    - Add schemas and routes for task comments (`POST`, `GET`, `DELETE` on `/projects/{project_id}/tasks/{task_id}/comments`).
-   - Expose `GET /projects/{project_id}/tasks/{task_id}/activity` to read activity logs.
-4. **Phase 4: Enhance Membership & Project Management**
+2. **Phase 2: Enhance Membership & Project Management**
    - Add member role update and member removal endpoints.
    - Add single project detail and project update endpoints.
    - Add `assignee_id` filter to task listing.

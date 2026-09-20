@@ -203,5 +203,11 @@ export const api = {
         method: 'DELETE',
       });
     },
+
+    getActivity: async (projectId, taskId) => {
+      return await request(`/projects/${projectId}/tasks/${taskId}/activity`, {
+        method: 'GET',
+      });
+    },
   },
 };
