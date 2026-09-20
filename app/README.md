@@ -59,7 +59,7 @@ app/
 │   └── membership.py            # RBAC dependency factory (require_project_role)
 ├── schemas/                     # Pydantic v2 DTOs / Request & Response schemas
 │   ├── user.py                  # UserRead (includes name), UserCreate (includes name), UserUpdate
-│   ├── project.py               # ProjectCreate, ProjectRead
+│   ├── project.py               # ProjectCreate, ProjectRead, ProjectUpdate
 │   ├── membership.py            # MembershipCreate (by email), MembershipRead (includes name)
 │   ├── sprints.py               # SprintCreate, SprintRead, SprintUpdate, SprintList
 │   ├── tasks.py                 # TaskCreate, TaskRead, TaskUpdate, TaskAssign, TaskSprintAssign
@@ -155,11 +155,11 @@ app/
 ### 3.6. Project Domain (`app/db/project.py`, `app/schemas/project.py`, `app/services/project_services.py`, `app/routes/project.py`)
 - **Model**: `Project` with unique `name`, `description`, timestamps, and relationships to `tasks` and `sprints`.
 - **Implemented Functionality**:
-  - **Create Project** (`POST /projects`): Creates the project and atomically assigns the creator as `MANAGER` in `project_membership`. Handles unique name collisions gracefully with `409 Conflict`.
-  - **List Projects** (`GET /projects`): Returns all projects where the authenticated user holds membership.
+  - **Create Project** (`POST /projects`): Creates the project and atomically assigns the creator as `MANAGER` in `project_membership`. Raises `ProjectExists` on name conflict (returning `409 Conflict`).
+  - **List Projects** (`GET /projects`): Returns all projects where the authenticated user holds membership (validated with `ProjectRead.model_validate`).
+  - **Get Project** (`GET /projects/{project_id}`): Accessible to any member of the project via `require_project_role()`. Returns `ProjectRead` or raises `ProjectNotFound` (returning `404 Not Found`).
+  - **Update Project** (`PATCH /projects/{project_id}`): Restricted to `MANAGER`. Updates `name` and `description` with whitespace stripping, forbidding extra fields and null values (`ProjectUpdate`). Raises `ProjectNotFound` or `ProjectExists`.
 - **Missing Features**:
-  - No `GET /projects/{project_id}` (read single project details).
-  - No `PATCH /projects/{project_id}` (update project metadata).
   - No `DELETE /projects/{project_id}` (delete/archive project).
 
 ### 3.7. Project Membership Domain (`app/db/roles.py`, `app/schemas/membership.py`, `app/services/membership_services.py`, `app/routes/membership.py`)
@@ -225,6 +225,8 @@ app/
 | `POST` | `/auth/logout` | Authenticated User | Revoke active access token | Yes |
 | `POST` | `/projects` | Authenticated User | Create project (creator becomes `MANAGER`) | Yes |
 | `GET` | `/projects` | Authenticated User | List projects accessible to user | Yes |
+| `GET` | `/projects/{project_id}` | Any Project Member | Retrieve project details | Yes |
+| `PATCH` | `/projects/{project_id}` | Project `MANAGER` | Update project metadata (`name`, `description`) | Yes |
 | `POST` | `/projects/{project_id}/members` | Project `MANAGER` | Add a member by email with role | Yes |
 | `GET` | `/projects/{project_id}/members` | Any Project Member | List members with names and emails | Yes |
 | `POST` | `/projects/{project_id}/sprints` | Project `MANAGER` | Create a new sprint | Yes |
@@ -246,13 +248,13 @@ app/
 ## 5. Progress Assessment & Scorecard
 
 ```
-[====================================  ] 90% Overall Progress
+[====================================  ] 92% Overall Progress
 ```
 
 | Module / Area | DB Model | Schemas | Service Layer | Routes / Endpoints | Overall Completion |
 |---|:---:|:---:|:---:|:---:|:---:|
 | **Auth & Users** | Complete | Complete | Integrated (`fastapi-users`) + Search | Partial (Login/Register/Logout only) | **80%** |
-| **Projects** | Complete | Partial | Partial (Create/List only) | Partial (Create/List only) | **70%** |
+| **Projects** | Complete | Complete | Complete (Create/List/Update/Get) | Complete (Create/List/Get/Update) | **90%** |
 | **Project Memberships** | Complete | Complete | Partial (Add by email / List) | Partial (Add/List only) | **75%** |
 | **Sprints** | Complete | Complete | Complete | Complete (Full CRUD + Filters) | **100%** |
 | **Tasks** | Complete | Complete | Complete | Complete (Full CRUD + Assign + Sprint Assign) | **90%** |
@@ -268,7 +270,7 @@ app/
 1. **Missing Commenting APIs**:
    - The `comments` table is ready with CASCADE constraints, but no discussion or commenting endpoints are exposed.
 2. **Incomplete Project & Membership CRUD**:
-   - Projects cannot be updated or deleted.
+   - Projects can now be retrieved (`GET /projects/{project_id}`) and updated (`PATCH /projects/{project_id}`), but cannot yet be deleted/archived.
    - Project members cannot be removed or have their roles altered.
 3. **Task Filtering Limitations**:
    - `list_tasks` supports filtering by `status`, `priority`, and `sprint_id`, but lacks filtering by `assignee_id` (a critical feature for personal task views).
@@ -283,5 +285,5 @@ app/
    - Add schemas and routes for task comments (`POST`, `GET`, `DELETE` on `/projects/{project_id}/tasks/{task_id}/comments`).
 2. **Phase 2: Enhance Membership & Project Management**
    - Add member role update and member removal endpoints.
-   - Add single project detail and project update endpoints.
+   - Add project delete / archive endpoint (`DELETE /projects/{project_id}`).
    - Add `assignee_id` filter to task listing.

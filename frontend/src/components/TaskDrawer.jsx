@@ -22,6 +22,7 @@ export function TaskDrawer({
   projectId,
   currentRole,
   members,
+  sprints = [],
   isOpen,
   onClose,
   onOpenTaskPage,
@@ -37,9 +38,11 @@ export function TaskDrawer({
     story_points: '',
     due_date: '',
     assignee_id: '',
+    sprint_id: '',
   });
   const [saving, setSaving] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [assigningSprint, setAssigningSprint] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -53,6 +56,7 @@ export function TaskDrawer({
         story_points: task.story_points !== null && task.story_points !== undefined ? task.story_points : '',
         due_date: task.due_date ? task.due_date.slice(0, 10) : '',
         assignee_id: task.assignee_id ? String(task.assignee_id) : '',
+        sprint_id: task.sprint_id ? String(task.sprint_id) : '',
       });
       setConfirmDelete(false);
     }
@@ -105,6 +109,25 @@ export function TaskDrawer({
       showToast(err.message || 'Failed to reassign task', 'error');
     } finally {
       setAssigning(false);
+    }
+  };
+
+  const handleSprintChange = async (newSprintId) => {
+    if (!isManager) {
+      showToast('Only Project Managers can assign sprints.', 'error');
+      return;
+    }
+
+    setAssigningSprint(true);
+    try {
+      const updated = await api.tasks.assignSprint(projectId, task.id, newSprintId);
+      handleFieldChange('sprint_id', newSprintId);
+      showToast('Sprint assignment updated!', 'success');
+      onTaskUpdated(updated);
+    } catch (err) {
+      showToast(err.message || 'Failed to change sprint', 'error');
+    } finally {
+      setAssigningSprint(false);
     }
   };
 
@@ -231,6 +254,36 @@ export function TaskDrawer({
                   onChange={(e) => handleFieldChange('due_date', e.target.value)}
                 />
               </div>
+            </div>
+
+            {/* Sprint Section */}
+            <div className="form-group" style={{ marginTop: '0.5rem' }}>
+              <div className="form-label">
+                <span>Sprint</span>
+                {!isManager && (
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-faint)' }}>
+                    🔒 Manager Only
+                  </span>
+                )}
+              </div>
+              <select
+                className="form-select"
+                value={formData.sprint_id}
+                disabled={!isManager || assigningSprint}
+                onChange={(e) => handleSprintChange(e.target.value)}
+              >
+                <option value="">No Sprint (Backlog)</option>
+                {sprints.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    🏃 {s.name}
+                  </option>
+                ))}
+              </select>
+              {!isManager && (
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-faint)', marginTop: '0.3rem' }}>
+                  Only Project Managers can change sprint assignment.
+                </p>
+              )}
             </div>
 
             {/* Assignee Section */}

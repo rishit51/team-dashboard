@@ -135,7 +135,7 @@ async def get_task(
     *,
     task_id: int,
     project_id: int,
-) -> Task:
+) -> Task | None:
     query = select(Task).where(
         Task.id == task_id,
         Task.project_id == project_id,
@@ -143,12 +143,6 @@ async def get_task(
     )
     result = await session.execute(query)
     task = result.scalar_one_or_none()
-
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task does not exist.",
-        )
 
     return task
 
@@ -174,18 +168,8 @@ async def update_task(
     """
     task = await get_task(session, task_id=task_id, project_id=project_id)
 
-    if "sprint_id" in updates and updates["sprint_id"] is not None:
-        sprint = await session.get(Sprint, updates["sprint_id"])
-        if sprint is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Sprint not found"
-            )
-        if sprint.project_id != project_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Sprint does not belong to this project",
-            )
-
+    if task is None:
+        raise TaskNotFound(task_id)
     changes = {}
     for field, new_value in updates.items():
         old_value = getattr(task, field)
@@ -231,7 +215,8 @@ async def assign_task(
     Assign or unassign a task. Validates the assignee has project membership.
     """
     task = await get_task(session, task_id=task_id, project_id=project_id)
-
+    if task is None:
+        raise TaskNotFound(task_id=task_id)
     if assignee_id is not None:
         result = await session.execute(
             select(ProjectMembership).where(
@@ -276,7 +261,8 @@ async def soft_delete_task(
     Soft-delete a task. Creates a DELETED activity log.
     """
     task = await get_task(session, task_id=task_id, project_id=project_id)
-
+    if task is None:
+        raise TaskNotFound(task_id)
     task.deleted_at = datetime.utcnow()
 
     activity = TaskActivityLog(

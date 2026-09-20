@@ -19,6 +19,7 @@ const PRIORITY_BADGES = {
 export function TaskListView({
   tasks,
   members,
+  sprints = [],
   currentRole,
   onSelectTask,
   onOpenTaskPage,
@@ -28,6 +29,7 @@ export function TaskListView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
+  const [sprintFilter, setSprintFilter] = useState('ALL');
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -39,6 +41,14 @@ export function TaskListView({
     return map;
   }, [members]);
 
+  const sprintMap = useMemo(() => {
+    const map = {};
+    sprints.forEach((s) => {
+      map[s.id] = s;
+    });
+    return map;
+  }, [sprints]);
+
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       const matchSearch =
@@ -48,9 +58,16 @@ export function TaskListView({
       const matchStatus = statusFilter === 'ALL' || t.status === statusFilter;
       const matchPriority = priorityFilter === 'ALL' || t.priority === priorityFilter;
 
-      return matchSearch && matchStatus && matchPriority;
+      let matchSprint = true;
+      if (sprintFilter === 'BACKLOG') {
+        matchSprint = !t.sprint_id;
+      } else if (sprintFilter !== 'ALL') {
+        matchSprint = t.sprint_id === Number(sprintFilter);
+      }
+
+      return matchSearch && matchStatus && matchPriority && matchSprint;
     });
-  }, [tasks, search, statusFilter, priorityFilter]);
+  }, [tasks, search, statusFilter, priorityFilter, sprintFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
   const paginatedTasks = filteredTasks.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -114,6 +131,24 @@ export function TaskListView({
             <option value="LOW">Low</option>
           </select>
 
+          <select
+            className="form-select"
+            style={{ width: 'auto' }}
+            value={sprintFilter}
+            onChange={(e) => {
+              setSprintFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">All Sprints & Backlog</option>
+            <option value="BACKLOG">Backlog Only (No Sprint)</option>
+            {sprints.map((s) => (
+              <option key={s.id} value={s.id}>
+                🏃 {s.name}
+              </option>
+            ))}
+          </select>
+
           <button className="btn btn-primary" onClick={() => onOpenCreateTask('TODO')}>
             <span>+</span> Add Task
           </button>
@@ -135,8 +170,9 @@ export function TaskListView({
                 <th>Title</th>
                 <th style={{ width: '130px' }}>Status</th>
                 <th style={{ width: '110px' }}>Priority</th>
-                <th style={{ width: '90px' }}>Points</th>
-                <th style={{ width: '130px' }}>Due Date</th>
+                <th style={{ width: '130px' }}>Sprint</th>
+                <th style={{ width: '80px' }}>Points</th>
+                <th style={{ width: '120px' }}>Due Date</th>
                 <th>Assignee</th>
                 <th style={{ width: '170px', textAlign: 'right' }}>Actions</th>
               </tr>
@@ -144,6 +180,7 @@ export function TaskListView({
             <tbody>
               {paginatedTasks.map((task) => {
                 const assigneeEmail = task.assignee_id ? memberMap[task.assignee_id] : null;
+                const sprint = task.sprint_id ? sprintMap[task.sprint_id] : null;
 
                 return (
                   <tr key={task.id}>
@@ -170,6 +207,31 @@ export function TaskListView({
                       <span className={`badge ${PRIORITY_BADGES[task.priority] || 'badge-priority-low'}`}>
                         {task.priority}
                       </span>
+                    </td>
+                    <td>
+                      {sprint ? (
+                        <span
+                          style={{
+                            fontSize: '0.78rem',
+                            padding: '0.15rem 0.45rem',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'rgba(99, 102, 241, 0.12)',
+                            border: '1px solid rgba(99, 102, 241, 0.25)',
+                            color: '#a5b4fc',
+                            fontWeight: 600,
+                            display: 'inline-block',
+                            maxWidth: '120px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                          title={`Sprint: ${sprint.name}`}
+                        >
+                          🏃 {sprint.name}
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.8rem' }}>Backlog</span>
+                      )}
                     </td>
                     <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
                       {task.story_points !== null ? `${task.story_points} pts` : '—'}

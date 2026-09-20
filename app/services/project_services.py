@@ -1,6 +1,8 @@
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions.projects import ProjectExists, ProjectNotFound
 from app.db.project import Project
 from app.db.roles import ProjectMembership, UserRole
 
@@ -11,7 +13,12 @@ async def create_project(
     """Creates a project and makes the creator its Manager in one transaction."""
     project = Project(name=name, description=description)
     session.add(project)
-    await session.flush()
+    try:
+        await session.flush()
+        await session.refresh(project)
+    except IntegrityError:
+        raise ProjectExists(project_name=name)
+
     membership = ProjectMembership(
         user_id=creator_id, project_id=project.id, role=UserRole.MANAGER
     )
@@ -31,3 +38,38 @@ async def list_projects(session: AsyncSession, *, user_id: int) -> list[Project]
     result = await session.execute(stmt)
 
     return list(result.scalars().all())
+
+
+async def get_project(session: AsyncSession, *, project_id: int) -> Project | None:
+    stmt = select(Project).where(Project.id == project_id)
+    result = await session.execute(stmt)
+    project = result.scalar_one_or_none()
+
+    return project
+
+
+async def update_project(
+    session: AsyncSession,
+    *,
+    project_id: int,
+    updates: dict,
+) -> Project:
+    """
+    Update supplied fields only.
+    """
+    project = await get_project(session, project_id=project_id)
+
+    if project is None:
+        raise ProjectNotFound(project_id=project_id)
+
+    for field, new_value in updates.items():
+        old_value = getattr(project, field)
+        if old_value != new_value:
+            setattr(project, field, new_value)
+    try:
+        await session.flush()
+    except IntegrityError:
+        raise ProjectExists(updates.get("name", "default"))
+    await session.refresh(project)
+
+    return project

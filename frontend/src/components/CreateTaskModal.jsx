@@ -13,6 +13,8 @@ export function CreateTaskModal({
   onClose,
   projectId,
   initialStatus = 'TODO',
+  sprints = [],
+  initialSprintId = '',
   onTaskCreated,
   showToast,
 }) {
@@ -21,8 +23,14 @@ export function CreateTaskModal({
   const [priority, setPriority] = useState('MEDIUM');
   const [storyPoints, setStoryPoints] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [sprintId, setSprintId] = useState(initialSprintId);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  // Sync initialSprintId when opened
+  React.useEffect(() => {
+    setSprintId(initialSprintId || '');
+  }, [initialSprintId, isOpen]);
 
   if (!isOpen) return null;
 
@@ -41,6 +49,7 @@ export function CreateTaskModal({
         description: description.trim() || null,
         priority,
         story_points: storyPoints ? parseInt(storyPoints, 10) : null,
+        sprint_id: sprintId ? parseInt(sprintId, 10) : null,
         due_date: dueDate || null,
       });
 
@@ -152,15 +161,34 @@ export function CreateTaskModal({
               </div>
             </div>
 
-            <div className="form-group">
-              <label className="form-label">Due Date</label>
-              <input
-                type="date"
-                className="form-input"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                disabled={loading}
-              />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="form-group">
+                <label className="form-label">Due Date</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  disabled={loading}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Sprint</label>
+                <select
+                  className="form-select"
+                  value={sprintId}
+                  onChange={(e) => setSprintId(e.target.value)}
+                  disabled={loading}
+                >
+                  <option value="">No Sprint (Backlog)</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      🏃 {s.name} {s.start_date && s.end_date ? `(${s.start_date.slice(5)} to ${s.end_date.slice(5)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 

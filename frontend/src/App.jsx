@@ -12,6 +12,7 @@ import { CreateProjectModal } from './components/CreateProjectModal';
 import { CreateTaskModal } from './components/CreateTaskModal';
 import { TaskDrawer } from './components/TaskDrawer';
 import { TaskDetailPage } from './components/TaskDetailPage';
+import { SprintsView } from './components/SprintsView';
 
 export default function App() {
   // Authentication state
@@ -22,9 +23,10 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [currentProject, setCurrentProject] = useState(null);
   const [currentRole, setCurrentRole] = useState(null);
-  const [activeTab, setActiveTab] = useState('board'); // 'board' | 'tasks' | 'members'
+  const [activeTab, setActiveTab] = useState('sprints'); // 'sprints' | 'board' | 'tasks' | 'members'
   const [tasks, setTasks] = useState([]);
   const [members, setMembers] = useState([]);
+  const [sprints, setSprints] = useState([]);
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [loadingProjectData, setLoadingProjectData] = useState(false);
 
@@ -83,17 +85,19 @@ export default function App() {
     }
   }, [token, fetchProjects]);
 
-  // Load Project Details (Tasks & Members)
+  // Load Project Details (Tasks, Members & Sprints)
   const fetchProjectData = useCallback(
     async (projectId) => {
       setLoadingProjectData(true);
       try {
-        const [taskList, memberList] = await Promise.all([
+        const [taskList, memberList, sprintListRes] = await Promise.all([
           api.tasks.list(projectId),
           api.members.list(projectId),
+          api.sprints.list(projectId),
         ]);
         setTasks(taskList);
         setMembers(memberList);
+        setSprints(sprintListRes?.items || []);
 
         // Compute current user role
         if (user && user.email) {
@@ -121,6 +125,7 @@ export default function App() {
     } else {
       setTasks([]);
       setMembers([]);
+      setSprints([]);
       setCurrentRole(null);
     }
   }, [currentProject, fetchProjectData]);
@@ -243,6 +248,23 @@ export default function App() {
     }
   };
 
+  // Sprint Handlers
+  const handleSprintCreated = (newSprint) => {
+    setSprints((prev) => [newSprint, ...prev]);
+  };
+
+  const handleSprintUpdated = (updatedSprint) => {
+    setSprints((prev) => prev.map((s) => (s.id === updatedSprint.id ? updatedSprint : s)));
+  };
+
+  const handleSprintDeleted = (deletedSprintId) => {
+    setSprints((prev) => prev.filter((s) => s.id !== deletedSprintId));
+    // Update tasks that belonged to this sprint to have sprint_id = null
+    setTasks((prev) =>
+      prev.map((t) => (t.sprint_id === deletedSprintId ? { ...t, sprint_id: null } : t))
+    );
+  };
+
   // If not authenticated, render AuthView
   if (!token) {
     return (
@@ -295,6 +317,7 @@ export default function App() {
             taskId={viewingTaskId}
             currentRole={currentRole}
             members={members}
+            sprints={sprints}
             currentProject={currentProject}
             onBack={handleCloseTaskPage}
             onTaskUpdated={handleTaskUpdated}
@@ -306,10 +329,29 @@ export default function App() {
           />
         ) : (
           <>
+            {activeTab === 'sprints' && (
+              <SprintsView
+                projectId={currentProject.id}
+                sprints={sprints}
+                tasks={tasks}
+                members={members}
+                currentRole={currentRole}
+                onSelectTask={handleSelectTask}
+                onOpenTaskPage={handleOpenTaskPage}
+                onOpenCreateTask={handleOpenCreateTask}
+                onSprintCreated={handleSprintCreated}
+                onSprintUpdated={handleSprintUpdated}
+                onSprintDeleted={handleSprintDeleted}
+                onTaskUpdated={handleTaskUpdated}
+                showToast={showToast}
+              />
+            )}
+
             {activeTab === 'board' && (
               <KanbanBoardView
                 tasks={tasks}
                 members={members}
+                sprints={sprints}
                 currentRole={currentRole}
                 projectId={currentProject.id}
                 onSelectTask={handleSelectTask}
@@ -324,6 +366,7 @@ export default function App() {
               <TaskListView
                 tasks={tasks}
                 members={members}
+                sprints={sprints}
                 currentRole={currentRole}
                 onSelectTask={handleSelectTask}
                 onOpenTaskPage={handleOpenTaskPage}
@@ -363,6 +406,7 @@ export default function App() {
             onClose={() => setIsCreateTaskOpen(false)}
             projectId={currentProject.id}
             initialStatus={createTaskInitialStatus}
+            sprints={sprints}
             onTaskCreated={handleTaskCreated}
             showToast={showToast}
           />
@@ -377,6 +421,7 @@ export default function App() {
             projectId={currentProject.id}
             currentRole={currentRole}
             members={members}
+            sprints={sprints}
             onOpenTaskPage={handleOpenTaskPage}
             onTaskUpdated={handleTaskUpdated}
             onTaskDeleted={handleTaskDeleted}

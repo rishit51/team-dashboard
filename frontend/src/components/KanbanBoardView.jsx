@@ -12,6 +12,7 @@ const COLUMNS = [
 export function KanbanBoardView({
   tasks,
   members,
+  sprints = [],
   currentRole,
   projectId,
   onSelectTask,
@@ -22,6 +23,7 @@ export function KanbanBoardView({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
+  const [sprintFilter, setSprintFilter] = useState('ALL'); // 'ALL' | 'BACKLOG' | sprint_id
   const [movingTaskId, setMovingTaskId] = useState(null);
 
   // Map member user_id to email
@@ -33,6 +35,14 @@ export function KanbanBoardView({
     return map;
   }, [members]);
 
+  const sprintMap = useMemo(() => {
+    const map = {};
+    sprints.forEach((s) => {
+      map[s.id] = s;
+    });
+    return map;
+  }, [sprints]);
+
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       const matchesSearch =
@@ -41,9 +51,16 @@ export function KanbanBoardView({
 
       const matchesPriority = priorityFilter === 'ALL' || t.priority === priorityFilter;
 
-      return matchesSearch && matchesPriority;
+      let matchesSprint = true;
+      if (sprintFilter === 'BACKLOG') {
+        matchesSprint = !t.sprint_id;
+      } else if (sprintFilter !== 'ALL') {
+        matchesSprint = t.sprint_id === Number(sprintFilter);
+      }
+
+      return matchesSearch && matchesPriority && matchesSprint;
     });
-  }, [tasks, searchQuery, priorityFilter]);
+  }, [tasks, searchQuery, priorityFilter, sprintFilter]);
 
   const handleQuickAdvance = async (e, task) => {
     e.stopPropagation();
@@ -121,6 +138,21 @@ export function KanbanBoardView({
             <option value="LOW">Low</option>
           </select>
 
+          <select
+            className="form-select"
+            style={{ width: 'auto' }}
+            value={sprintFilter}
+            onChange={(e) => setSprintFilter(e.target.value)}
+          >
+            <option value="ALL">All Sprints & Backlog</option>
+            <option value="BACKLOG">Backlog Only (No Sprint)</option>
+            {sprints.map((s) => (
+              <option key={s.id} value={s.id}>
+                🏃 {s.name}
+              </option>
+            ))}
+          </select>
+
           <button className="btn btn-primary" onClick={() => onOpenCreateTask('TODO')}>
             <span>+</span> New Task
           </button>
@@ -175,7 +207,7 @@ export function KanbanBoardView({
                         onClick={() => onSelectTask(task)}
                       >
                         <div className="task-card-top">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                             <span className={`badge ${getPriorityBadgeClass(task.priority)}`}>
                               {task.priority}
                             </span>
@@ -188,6 +220,22 @@ export function KanbanBoardView({
                                 }}
                               >
                                 {task.story_points} pts
+                              </span>
+                            )}
+                            {task.sprint_id && sprintMap[task.sprint_id] && (
+                              <span
+                                style={{
+                                  fontSize: '0.7rem',
+                                  padding: '0.1rem 0.4rem',
+                                  borderRadius: 'var(--radius-sm)',
+                                  background: 'rgba(99, 102, 241, 0.12)',
+                                  border: '1px solid rgba(99, 102, 241, 0.25)',
+                                  color: '#a5b4fc',
+                                  fontWeight: 600,
+                                }}
+                                title={`Sprint: ${sprintMap[task.sprint_id].name}`}
+                              >
+                                🏃 {sprintMap[task.sprint_id].name}
                               </span>
                             )}
                           </div>

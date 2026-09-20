@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.auth.users import current_user
+from app.core.exceptions.tasks import TaskNotFound
 from app.db.db_connection import get_async_session
 from app.db.roles import UserRole
 from app.db.tasks import TaskPriority, TaskStatus
@@ -95,11 +96,8 @@ async def get_task_endpoint(
 ):
     task = await get_task(session, task_id=task_id, project_id=project_id)
 
-    if task is None or task.project_id != project_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task does not exist.",
-        )
+    if task is None:
+        raise TaskNotFound(task_id=task_id)
 
     return task
 

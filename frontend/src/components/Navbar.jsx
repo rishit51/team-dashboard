@@ -67,6 +67,12 @@ export function Navbar({
 
             <nav className="nav-tabs">
               <button
+                className={`nav-tab ${activeTab === 'sprints' ? 'active' : ''}`}
+                onClick={() => onTabChange('sprints')}
+              >
+                <span>🏃</span> Sprints
+              </button>
+              <button
                 className={`nav-tab ${activeTab === 'board' ? 'active' : ''}`}
                 onClick={() => onTabChange('board')}
               >

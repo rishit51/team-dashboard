@@ -54,6 +54,7 @@ export function TaskDetailPage({
   taskId,
   currentRole,
   members = [],
+  sprints = [],
   currentProject,
   onBack,
   onTaskUpdated,
@@ -78,6 +79,7 @@ export function TaskDetailPage({
     story_points: '',
     due_date: '',
     assignee_id: '',
+    sprint_id: '',
   });
 
   const [hasChanges, setHasChanges] = useState(false);
@@ -90,6 +92,14 @@ export function TaskDetailPage({
     });
     return map;
   }, [members]);
+
+  const sprintMap = useMemo(() => {
+    const map = {};
+    sprints.forEach((s) => {
+      map[s.id] = s;
+    });
+    return map;
+  }, [sprints]);
 
   const isManager = currentRole === 'manager';
 
@@ -110,6 +120,7 @@ export function TaskDetailPage({
             : '',
         due_date: taskData.due_date ? taskData.due_date.slice(0, 10) : '',
         assignee_id: taskData.assignee_id ? String(taskData.assignee_id) : '',
+        sprint_id: taskData.sprint_id ? String(taskData.sprint_id) : '',
       });
       setHasChanges(false);
     } catch (err) {
@@ -150,7 +161,8 @@ export function TaskDetailPage({
         String(next.story_points) !==
           String(task.story_points !== null && task.story_points !== undefined ? task.story_points : '') ||
         next.due_date !== (task.due_date ? task.due_date.slice(0, 10) : '') ||
-        String(next.assignee_id) !== String(task.assignee_id || '');
+        String(next.assignee_id) !== String(task.assignee_id || '') ||
+        String(next.sprint_id) !== String(task.sprint_id || '');
 
       setHasChanges(changed);
       return next;
@@ -203,6 +215,16 @@ export function TaskDetailPage({
         );
       }
 
+      // If sprint changed and user is manager, call assignSprint endpoint
+      const currentSprint = task.sprint_id ? String(task.sprint_id) : '';
+      if (isManager && formData.sprint_id !== currentSprint) {
+        updated = await api.tasks.assignSprint(
+          projectId,
+          taskId,
+          formData.sprint_id ? Number(formData.sprint_id) : null
+        );
+      }
+
       setTask(updated);
       setHasChanges(false);
       showToast('Task updated successfully!', 'success');
@@ -236,6 +258,30 @@ export function TaskDetailPage({
       fetchActivity();
     } catch (err) {
       showToast(err.message || 'Failed to update assignee', 'error');
+    }
+  };
+
+  // Quick Sprint change (Manager only)
+  const handleSprintChange = async (newSprintId) => {
+    if (!isManager) {
+      showToast('Only Project Managers can assign sprints.', 'error');
+      return;
+    }
+
+    handleFieldChange('sprint_id', newSprintId);
+
+    try {
+      const updated = await api.tasks.assignSprint(
+        projectId,
+        taskId,
+        newSprintId ? Number(newSprintId) : null
+      );
+      setTask(updated);
+      showToast('Sprint updated!', 'success');
+      onTaskUpdated(updated);
+      fetchActivity();
+    } catch (err) {
+      showToast(err.message || 'Failed to update sprint', 'error');
     }
   };
 
@@ -327,6 +373,19 @@ export function TaskDetailPage({
           <span className="activity-val-old">{oldEmail}</span>
           <span className="activity-arrow">→</span>
           <span className="activity-val-new">{newEmail}</span>
+        </div>
+      );
+    }
+
+    if (field === 'sprint_id') {
+      const oldSprint = change.old && sprintMap[change.old] ? sprintMap[change.old].name : change.old ? `Sprint #${change.old}` : 'Backlog';
+      const newSprint = change.new && sprintMap[change.new] ? sprintMap[change.new].name : change.new ? `Sprint #${change.new}` : 'Backlog';
+      return (
+        <div key={field} className="activity-change-row">
+          <span className="activity-change-field">Sprint:</span>
+          <span className="activity-val-old">🏃 {oldSprint}</span>
+          <span className="activity-arrow">→</span>
+          <span className="activity-val-new">🏃 {newSprint}</span>
         </div>
       );
     }
@@ -737,6 +796,52 @@ export function TaskDetailPage({
                   {members.map((m) => (
                     <option key={m.user_id} value={m.user_id}>
                       {m.email} ({m.role})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* Sprint Section */}
+            <div className="sidebar-property">
+              <div className="sidebar-label-row">
+                <span className="sidebar-label">Sprint</span>
+                {!isManager && (
+                  <span className="sidebar-badge-lock" title="Only managers can assign sprint">
+                    🔒 Manager Only
+                  </span>
+                )}
+              </div>
+
+              {task.sprint_id && sprintMap[task.sprint_id] ? (
+                <div className="assignee-active-box">
+                  <div className="user-avatar" style={{ width: '28px', height: '28px', fontSize: '0.85rem', background: 'var(--primary-gradient)' }}>
+                    🏃
+                  </div>
+                  <div className="assignee-info-text">
+                    <span className="assignee-name">{sprintMap[task.sprint_id].name}</span>
+                    <span className="assignee-email">
+                      {sprintMap[task.sprint_id].start_date ? `${sprintMap[task.sprint_id].start_date} → ${sprintMap[task.sprint_id].end_date}` : 'No dates set'}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="assignee-unassigned-box">
+                  <span>🏃 Backlog (No Sprint)</span>
+                </div>
+              )}
+
+              {isManager && (
+                <select
+                  className="form-select"
+                  style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}
+                  value={formData.sprint_id}
+                  onChange={(e) => handleSprintChange(e.target.value)}
+                >
+                  <option value="">No Sprint (Backlog)</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      🏃 {s.name}
                     </option>
                   ))}
                 </select>

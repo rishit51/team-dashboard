@@ -198,6 +198,13 @@ export const api = {
       });
     },
 
+    assignSprint: async (projectId, taskId, sprintId) => {
+      return await request(`/projects/${projectId}/tasks/${taskId}/sprint/`, {
+        method: 'PATCH',
+        body: { sprint_id: sprintId !== null && sprintId !== undefined && sprintId !== '' ? Number(sprintId) : null },
+      });
+    },
+
     delete: async (projectId, taskId) => {
       return await request(`/projects/${projectId}/tasks/${taskId}`, {
         method: 'DELETE',
@@ -207,6 +214,50 @@ export const api = {
     getActivity: async (projectId, taskId) => {
       return await request(`/projects/${projectId}/tasks/${taskId}/activity`, {
         method: 'GET',
+      });
+    },
+  },
+
+  sprints: {
+    list: async (projectId, params = {}) => {
+      const search = new URLSearchParams();
+      if (params.status) search.append('status', params.status);
+      if (params.order_by) search.append('order_by', params.order_by);
+      if (params.order) search.append('order', params.order);
+      if (params.limit !== undefined) search.append('limit', params.limit);
+      if (params.offset !== undefined) search.append('offset', params.offset);
+
+      const query = search.toString();
+      const url = `/projects/${projectId}/sprints${query ? `?${query}` : ''}`;
+      return await request(url, { method: 'GET' });
+    },
+
+    get: async (projectId, sprintId) => {
+      return await request(`/projects/${projectId}/sprints/${sprintId}`, { method: 'GET' });
+    },
+
+    create: async (projectId, { name, start_date, end_date }) => {
+      const payload = {
+        name,
+        start_date: start_date || null,
+        end_date: end_date || null,
+      };
+      return await request(`/projects/${projectId}/sprints`, {
+        method: 'POST',
+        body: payload,
+      });
+    },
+
+    update: async (projectId, sprintId, updates) => {
+      return await request(`/projects/${projectId}/sprints/${sprintId}`, {
+        method: 'PATCH',
+        body: updates,
+      });
+    },
+
+    delete: async (projectId, sprintId) => {
+      return await request(`/projects/${projectId}/sprints/${sprintId}`, {
+        method: 'DELETE',
       });
     },
   },
