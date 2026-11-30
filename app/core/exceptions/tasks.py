@@ -1,4 +1,12 @@
-from app.core.base_exceptions import InvalidOperationError, NotFoundError
+from app.core.base_exceptions import (
+    InvalidOperationError,
+    NotFoundError,
+    ValidationError,
+)
+
+
+class InvalidTaskData(ValidationError):
+    """Task input violates the supported fields or persistence constraints."""
 
 
 class TaskNotFound(NotFoundError):

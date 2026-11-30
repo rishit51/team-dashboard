@@ -199,7 +199,7 @@ export function TaskDetailPage({
         description: formData.description.trim() || null,
         status: formData.status,
         priority: formData.priority,
-        story_points: formData.story_points !== '' ? parseInt(formData.story_points, 10) : null,
+        story_points: formData.story_points !== '' ? Number(formData.story_points) : null,
         due_date: formData.due_date || null,
       };
 

@@ -1,26 +1,46 @@
-version: '3.9'
-
-
-services: 
-
+services:
   dev-db:
     image: postgres:16.1-alpine3.19
     ports:
-      - "8050:5432"
-    env_file:
-      - ./.env
+      - "${POSTGRES_PORT:-8050}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-inventory}
     volumes:
       - ./scripts/db-scripts/:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
-  
-  
+  api:
+    build:
+      context: .
+    image: team-dashboard-api:local
+    ports:
+      - "8080:8080"
+    environment:
+      POSTGRES_HOST: dev-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-inventory}
+      SECRET: ${SECRET:-SECRET}
+      ACCESS_TOKEN_LIFETIME_SECONDS: ${ACCESS_TOKEN_LIFETIME_SECONDS:-3600}
+    depends_on:
+      dev-db:
+        condition: service_healthy
+
   adminer:
     image: adminer
     restart: always
     ports:
-      - "8080:8080"
+      - "8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: dev-db
 
-  
 networks:
   default:
     name: tdd_fastapi_default

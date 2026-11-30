@@ -111,6 +111,9 @@ async def get_sprints(
             Sprint.start_date > func.current_date(),
         )
 
+    elif status == SprintStatus.UNSCHEDULED:
+        stmt = stmt.where(Sprint.start_date.is_(None), Sprint.end_date.is_(None))
+
     # -------------------------
     # Count
     # -------------------------

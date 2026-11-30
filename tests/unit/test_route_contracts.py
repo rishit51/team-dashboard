@@ -208,3 +208,30 @@ def test_add_member_returns_existing_membership_shape(api_client):
         "user_id": 8,
         "role": "team_member",
     }
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"title": None},
+        {"title": ""},
+        {"title": "   "},
+        {"title": "x" * 256},
+        {"status": None},
+        {"status": "INVALID"},
+        {"priority": None},
+        {"story_points": -1},
+        {"story_points": 32768},
+        {"story_points": 1.5},
+        {"story_points": True},
+        {"assignee_id": 8},
+        {"project_id": 2},
+    ],
+)
+def test_invalid_task_patch_is_rejected_without_writes(api_client, payload):
+    client, session = api_client
+    session.execute.return_value = result(SimpleNamespace(role=UserRole.MANAGER))
+    response = client.patch("/projects/1/tasks/3", json=payload)
+    assert response.status_code == 422
+    session.add.assert_not_called()
+    session.flush.assert_not_awaited()

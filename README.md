@@ -72,7 +72,8 @@ A comprehensive full-stack Agile task and project management dashboard. Built wi
 ├── migrations/                   # Alembic database migrations
 ├── scripts/                      # Database seed and initialization scripts
 ├── tests/                        # Pytest suite
-├── docker-compose.yml            # Local PostgreSQL & Adminer development stack
+├── Dockerfile                    # Python API image
+├── docker-compose.yml            # API, PostgreSQL & Adminer development stack
 ├── alembic.ini                   # Alembic configuration
 └── README.md
 ```
@@ -82,17 +83,28 @@ A comprehensive full-stack Agile task and project management dashboard. Built wi
 ## 🚦 Getting Started
 
 ### Prerequisites
-- Python 3.11+
+- Python 3.14+ (only for running the backend outside Docker)
 - Node.js 18+ and npm
-- Docker and Docker Compose (for PostgreSQL database)
+- Docker and Docker Compose
 
-### 1. Start the Database
-Start PostgreSQL and Adminer using Docker Compose:
+### 1. Start the Docker Stack
+Copy `.env.example` to `.env` and adjust the settings, then build and start the
+API, PostgreSQL, and Adminer:
 ```bash
-docker compose up -d
+docker compose up --build -d
 ```
+- API: `http://localhost:8080`
+- API docs: `http://localhost:8080/docs`
 - PostgreSQL will be available on `localhost:8050`
-- Adminer (Database GUI) will be available on `http://localhost:8080`
+- Adminer (Database GUI): `http://localhost:8081` (server: `dev-db`)
+
+The API waits for PostgreSQL to become healthy and applies Alembic migrations
+before starting. Inside Docker it connects to `dev-db:5432`; the host's
+`DEV_DATABASE` override is deliberately not passed to the container. Secrets
+are supplied at runtime, and `.env` is excluded from the image build context.
+
+View API logs with `docker compose logs -f api`. Stop the stack with
+`docker compose down`.
 
 ### 2. Configure Environment Variables
 Copy `.env.example` to `.env` in the root directory and adjust its values:
@@ -113,7 +125,14 @@ and development migrations. `TEST_DATABASE` is required only for database
 integration tests and test migrations. Passwords containing URL-reserved
 characters work directly in `POSTGRES_PASSWORD`; encode them when using a URL.
 
-### 3. Backend Setup
+### 3. Backend Setup Outside Docker (Optional)
+When running the API locally, start only the database and Adminer to leave
+port `8080` free:
+
+```bash
+docker compose up -d dev-db adminer
+```
+
 Create a virtual environment and install dependencies:
 ```bash
 python -m venv .venv
@@ -128,10 +147,10 @@ alembic -n devdb upgrade head
 
 Run the backend development server:
 ```bash
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8080
 ```
-- Interactive API Docs (Swagger UI): `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
+- Interactive API Docs (Swagger UI): `http://localhost:8080/docs`
+- ReDoc: `http://localhost:8080/redoc`
 
 ### 4. Frontend Setup
 In a new terminal:
@@ -178,5 +197,18 @@ Open `http://localhost:3000` (or the Vite dev URL provided in the terminal) in y
 
 Run backend tests using `pytest`:
 ```bash
-pytest
+uv run --extra test pytest tests/unit tests/integration
 ```
+
+The integration suite uses a disposable PostgreSQL container and real API
+authentication. It applies migrations to that container and rolls back each
+test's data; it does not use the databases configured in `.env`. Docker must be
+running for these tests. The original `tests/models` suite uses its separate
+legacy Docker fixture.
+
+Task creation and updates reject blank titles, null required fields, and story
+points outside the integer range `0..32767`. Omitted PATCH fields are preserved;
+nullable fields can be cleared explicitly. Managers can unassign a task by
+sending `{"assignee_id": null}` to its assignment endpoint.
+
+Run frontend API regression tests with `npm test` from `frontend/`.

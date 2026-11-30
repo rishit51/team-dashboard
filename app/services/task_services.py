@@ -1,18 +1,37 @@
 from datetime import date, datetime
 from enum import Enum
 
+from pydantic import BaseModel
+from pydantic import ValidationError as SchemaValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.projects import ProjectNotFound
 from app.core.exceptions.sprints import SprintNotFound, SprintProjectMismatch
-from app.core.exceptions.tasks import AssigneeNotProjectMember, TaskNotFound
+from app.core.exceptions.tasks import (
+    AssigneeNotProjectMember,
+    InvalidTaskData,
+    TaskNotFound,
+)
 from app.db.project import Project
 from app.db.roles import ProjectMembership
 from app.db.sprints import Sprint
 from app.db.task_activity_log import ActivityAction, TaskActivityLog
 from app.db.tasks import Task, TaskPriority, TaskStatus
+from app.schemas.tasks import TaskAssign, TaskCreate, TaskUpdate
 from app.services.sprint_services import get_sprint
+
+
+def _validate_task_input(schema: type[BaseModel], values: dict) -> dict:
+    """Apply the same input contract to HTTP and non-HTTP service callers."""
+    try:
+        return schema.model_validate(values).model_dump(exclude_unset=True)
+    except SchemaValidationError as exc:
+        detail = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise InvalidTaskData(detail) from exc
 
 
 async def create_task(
@@ -25,7 +44,7 @@ async def create_task(
     priority: TaskPriority = TaskPriority.MEDIUM,
     story_points: int | None = None,
     sprint_id: int | None = None,
-    due_date=None,
+    due_date: date | None = None,
 ) -> Task:
     """
     Create a task and its CREATED activity log in the same transaction.
@@ -33,6 +52,16 @@ async def create_task(
     Authorization is handled by the route dependency.
     """
 
+    fields = _validate_task_input(
+        TaskCreate,
+        {
+            "title": title,
+            "description": description,
+            "priority": priority,
+            "story_points": story_points,
+            "due_date": due_date,
+        },
+    )
     project = await session.get(Project, project_id)
 
     if project is None:
@@ -49,15 +78,11 @@ async def create_task(
 
     task = Task(
         project_id=project_id,
-        title=title,
-        description=description,
-        priority=priority,
+        **fields,
         status=TaskStatus.TODO,
         assignee_id=None,
         created_by=created_by,
-        story_points=story_points,
         sprint_id=sprint_id,
-        due_date=due_date,
     )
 
     session.add(task)
@@ -69,9 +94,9 @@ async def create_task(
         actor_id=created_by,
         action=ActivityAction.CREATED,
         changes={
-            "title": title,
+            "title": task.title,
             "status": TaskStatus.TODO.value,
-            "priority": priority.value,
+            "priority": task.priority.value,
         },
     )
 
@@ -158,6 +183,7 @@ async def update_task(
     """
     Update supplied fields only. assignee_id is not accepted here — see assign_task().
     """
+    updates = _validate_task_input(TaskUpdate, updates)
     task = await get_task(session, task_id=task_id, project_id=project_id)
 
     changes = {}
@@ -204,6 +230,9 @@ async def assign_task(
     """
     Assign or unassign a task. Validates the assignee has project membership.
     """
+    assignee_id = _validate_task_input(TaskAssign, {"assignee_id": assignee_id})[
+        "assignee_id"
+    ]
     task = await get_task(session, task_id=task_id, project_id=project_id)
     if assignee_id is not None:
         result = await session.execute(

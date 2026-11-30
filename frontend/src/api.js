@@ -174,7 +174,7 @@ export const api = {
         title: taskData.title,
         description: taskData.description || null,
         priority: taskData.priority || 'MEDIUM',
-        story_points: taskData.story_points ? Number(taskData.story_points) : null,
+        story_points: taskData.story_points !== '' && taskData.story_points != null ? Number(taskData.story_points) : null,
         sprint_id: taskData.sprint_id ? Number(taskData.sprint_id) : null,
         due_date: taskData.due_date || null,
       };
@@ -194,7 +194,7 @@ export const api = {
     assign: async (projectId, taskId, assigneeId) => {
       return await request(`/projects/${projectId}/tasks/${taskId}/assignee`, {
         method: 'PATCH',
-        body: { assignee_id: Number(assigneeId) },
+        body: { assignee_id: assigneeId !== '' && assigneeId != null ? Number(assigneeId) : null },
       });
     },
 

@@ -1,17 +1,24 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.db.tasks import TaskPriority, TaskStatus
 
 
 class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=255)
     description: str | None = None
     priority: TaskPriority = TaskPriority.MEDIUM
-    story_points: int | None = Field(default=None, ge=0)
+    story_points: int | None = Field(default=None, ge=0, le=32767, strict=True)
     sprint_id: int | None = None
     due_date: date | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def strip_title(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class TaskRead(BaseModel):
@@ -34,17 +41,35 @@ class TaskRead(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    title: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
-    story_points: int | None = None
+    story_points: int | None = Field(default=None, ge=0, le=32767, strict=True)
     due_date: date | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def strip_title(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("title", "status", "priority")
+    @classmethod
+    def reject_null(cls, value):
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
 
 
 class TaskAssign(BaseModel):
-    assignee_id: int
+    model_config = ConfigDict(extra="forbid")
+
+    assignee_id: int | None = Field(gt=0)
 
 
 class TaskSprintAssign(BaseModel):
-    sprint_id: int | None
+    model_config = ConfigDict(extra="forbid")
+
+    sprint_id: int | None = Field(gt=0)
