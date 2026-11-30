@@ -3,9 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.sprints import SprintNotFound
 from app.core.generic_enums import SortOrder
-from app.core.sentinels import UNSET
 from app.db.db_connection import get_async_session
 from app.db.roles import UserRole
 from app.dependencies.membership import require_project_role
@@ -16,11 +14,6 @@ from app.services.sprint_services import SprintOrderBy, SprintStatus
 sprint_router = APIRouter(prefix="/projects", tags=["sprints"])
 
 
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
-
-
 @sprint_router.post(
     "/{project_id}/sprints",
     response_model=SprintRead,
@@ -29,15 +22,13 @@ sprint_router = APIRouter(prefix="/projects", tags=["sprints"])
 )
 async def create_sprint(
     project_id: int,
-    body: SprintCreate,
+    payload: SprintCreate,
     session: AsyncSession = Depends(get_async_session),
 ):
     return await svc.create_sprint(
         session,
         project_id=project_id,
-        name=body.name,
-        start_date=body.start_date,
-        end_date=body.end_date,
+        **payload.model_dump(),
     )
 
 
@@ -55,7 +46,7 @@ async def list_sprints(
     order_by: SprintOrderBy = SprintOrderBy.CREATED_AT,
     order: SortOrder = SortOrder.DESCENDING,
 ):
-    sprints, total = await svc.get_sprints(
+    return await svc.get_sprints(
         session,
         project_id=project_id,
         limit=limit,
@@ -63,12 +54,6 @@ async def list_sprints(
         status=sprint_status,
         order_by=order_by,
         order=order,
-    )
-    return SprintList(
-        items=[SprintRead.model_validate(s) for s in sprints],
-        total=total,
-        limit=limit,
-        offset=offset,
     )
 
 
@@ -80,10 +65,7 @@ async def list_sprints(
 async def get_sprint(
     project_id: int, sprint_id: int, session: AsyncSession = Depends(get_async_session)
 ):
-    sprint = await svc.get_sprint(session, project_id=project_id, sprint_id=sprint_id)
-    if sprint is None:
-        raise SprintNotFound(sprint_id)
-    return sprint
+    return await svc.get_sprint(session, project_id=project_id, sprint_id=sprint_id)
 
 
 @sprint_router.patch(
@@ -94,19 +76,15 @@ async def get_sprint(
 async def update_sprint(
     project_id: int,
     sprint_id: int,
-    body: SprintUpdate,
+    payload: SprintUpdate,
     session: AsyncSession = Depends(get_async_session),
 ):
-    fields = body.model_fields_set
-    sprint = await svc.update_sprint(
+    return await svc.update_sprint(
         session,
         project_id=project_id,
         sprint_id=sprint_id,
-        name=body.name,
-        start_date=body.start_date if "start_date" in fields else UNSET,
-        end_date=body.end_date if "end_date" in fields else UNSET,
+        **payload.model_dump(exclude_unset=True),
     )
-    return sprint
 
 
 @sprint_router.delete(

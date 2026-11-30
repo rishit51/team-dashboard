@@ -1,12 +1,12 @@
 from datetime import date, datetime
 from enum import Enum
 
-from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.sprints import SprintNotFound
-from app.core.exceptions.tasks import TaskNotFound
+from app.core.exceptions.projects import ProjectNotFound
+from app.core.exceptions.sprints import SprintNotFound, SprintProjectMismatch
+from app.core.exceptions.tasks import AssigneeNotProjectMember, TaskNotFound
 from app.db.project import Project
 from app.db.roles import ProjectMembership
 from app.db.sprints import Sprint
@@ -36,25 +36,16 @@ async def create_task(
     project = await session.get(Project, project_id)
 
     if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
+        raise ProjectNotFound(project_id)
 
     if sprint_id is not None:
         sprint = await session.get(Sprint, sprint_id)
 
         if sprint is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Sprint not found",
-            )
+            raise SprintNotFound(sprint_id)
 
         if sprint.project_id != project_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Sprint does not belong to this project",
-            )
+            raise SprintProjectMismatch(sprint_id, project_id)
 
     task = Task(
         project_id=project_id,
@@ -135,7 +126,7 @@ async def get_task(
     *,
     task_id: int,
     project_id: int,
-) -> Task | None:
+) -> Task:
     query = select(Task).where(
         Task.id == task_id,
         Task.project_id == project_id,
@@ -143,7 +134,8 @@ async def get_task(
     )
     result = await session.execute(query)
     task = result.scalar_one_or_none()
-
+    if task is None:
+        raise TaskNotFound(task_id)
     return task
 
 
@@ -168,8 +160,6 @@ async def update_task(
     """
     task = await get_task(session, task_id=task_id, project_id=project_id)
 
-    if task is None:
-        raise TaskNotFound(task_id)
     changes = {}
     for field, new_value in updates.items():
         old_value = getattr(task, field)
@@ -215,8 +205,6 @@ async def assign_task(
     Assign or unassign a task. Validates the assignee has project membership.
     """
     task = await get_task(session, task_id=task_id, project_id=project_id)
-    if task is None:
-        raise TaskNotFound(task_id=task_id)
     if assignee_id is not None:
         result = await session.execute(
             select(ProjectMembership).where(
@@ -225,10 +213,7 @@ async def assign_task(
             )
         )
         if result.scalar_one_or_none() is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Assignee is not a member of this project",
-            )
+            raise AssigneeNotProjectMember(assignee_id, project_id)
 
     if task.assignee_id == assignee_id:
         return task  # no-op, don't log
@@ -261,8 +246,6 @@ async def soft_delete_task(
     Soft-delete a task. Creates a DELETED activity log.
     """
     task = await get_task(session, task_id=task_id, project_id=project_id)
-    if task is None:
-        raise TaskNotFound(task_id)
     task.deleted_at = datetime.utcnow()
 
     activity = TaskActivityLog(
@@ -288,16 +271,12 @@ async def assign_task_to_sprint(
     project_id: int,
 ) -> Task:
     """
-    Assign a task to a sprint. Validates the sprint belongs to the project and task belongs to the project
+    Assign a task to a sprint, validating that both belong to the project.
     """
     if sprint_id is not None:
-        sprint = await get_sprint(session, sprint_id=sprint_id, project_id=project_id)
-        if sprint is None:
-            raise SprintNotFound(sprint_id)
+        await get_sprint(session, sprint_id=sprint_id, project_id=project_id)
 
     task = await get_task(session, task_id=task_id, project_id=project_id)
-    if task is None:
-        raise TaskNotFound(task_id)
     if task.sprint_id == sprint_id:
         return task
 

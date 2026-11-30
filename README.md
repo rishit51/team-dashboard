@@ -95,14 +95,23 @@ docker compose up -d
 - Adminer (Database GUI) will be available on `http://localhost:8080`
 
 ### 2. Configure Environment Variables
-Verify or create the `.env` file in the root directory:
+Copy `.env.example` to `.env` in the root directory and adjust its values:
 ```env
 POSTGRES_USER=admin
 POSTGRES_PASSWORD=admin
 POSTGRES_DB=inventory
 POSTGRES_PORT=8050
 POSTGRES_HOST=localhost
+SECRET=replace-with-a-random-secret
+ACCESS_TOKEN_LIFETIME_SECONDS=3600
 ```
+
+`app/config/settings.py` loads and validates configuration. Environment variables
+override `.env`; omitted values use the settings defaults. An optional
+`DEV_DATABASE` URL overrides the `POSTGRES_*` connection fields for both the app
+and development migrations. `TEST_DATABASE` is required only for database
+integration tests and test migrations. Passwords containing URL-reserved
+characters work directly in `POSTGRES_PASSWORD`; encode them when using a URL.
 
 ### 3. Backend Setup
 Create a virtual environment and install dependencies:
@@ -114,7 +123,7 @@ pip install -r req.txt
 
 Run database migrations:
 ```bash
-alembic upgrade head
+alembic -n devdb upgrade head
 ```
 
 Run the backend development server:

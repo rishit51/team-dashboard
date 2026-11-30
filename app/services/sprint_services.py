@@ -14,7 +14,9 @@ from app.core.exceptions.sprints import (
 )
 from app.core.generic_enums import SortOrder
 from app.core.sentinels import UNSET, Unset
+from app.db.errors import violates_constraint
 from app.db.sprints import Sprint
+from app.schemas.sprints import SprintList, SprintRead
 
 
 class SprintStatus(StrEnum):
@@ -59,7 +61,7 @@ async def create_sprint(
     try:
         await session.flush()
     except IntegrityError as exc:
-        if "unique_sprint_name_per_project" in str(exc.orig):
+        if violates_constraint(exc, "unique_sprint_name_per_project"):
             raise SprintNameTaken(name.strip(), project_id) from exc
         raise
 
@@ -85,7 +87,7 @@ async def get_sprints(
     status: SprintStatus | None = None,
     order_by: SprintOrderBy = SprintOrderBy.CREATED_AT,
     order: SortOrder = SortOrder.DESCENDING,
-) -> tuple[list[Sprint], int]:
+) -> SprintList:
 
     stmt = select(Sprint).where(Sprint.project_id == project_id)
 
@@ -144,7 +146,12 @@ async def get_sprints(
 
     sprints = result.scalars().all()
 
-    return list(sprints), total
+    return SprintList(
+        items=[SprintRead.model_validate(sprint) for sprint in sprints],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 async def get_sprint(
@@ -152,7 +159,7 @@ async def get_sprint(
     *,
     project_id: int,
     sprint_id: int,
-) -> Sprint | None:
+) -> Sprint:
 
     stmt = select(Sprint).where(
         Sprint.id == sprint_id,
@@ -161,7 +168,10 @@ async def get_sprint(
 
     result = await session.execute(stmt)
 
-    return result.scalar_one_or_none()
+    sprint = result.scalar_one_or_none()
+    if sprint is None:
+        raise SprintNotFound(sprint_id)
+    return sprint
 
 
 async def update_sprint(
@@ -180,9 +190,6 @@ async def update_sprint(
         sprint_id=sprint_id,
     )
 
-    if sprint is None:
-        raise SprintNotFound(sprint_id)
-
     new_name = sprint.name if name is None else name.strip()
     new_start_date = sprint.start_date if start_date is UNSET else start_date
     new_end_date = sprint.end_date if end_date is UNSET else end_date
@@ -199,7 +206,12 @@ async def update_sprint(
     sprint.name = new_name
     sprint.start_date = new_start_date
     sprint.end_date = new_end_date
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        if violates_constraint(exc, "unique_sprint_name_per_project"):
+            raise SprintNameTaken(new_name, project_id) from exc
+        raise
     await session.refresh(sprint)
 
     return sprint
@@ -218,7 +230,5 @@ async def delete_sprint(
         sprint_id=sprint_id,
     )
 
-    if sprint is None:
-        raise SprintNotFound(sprint_id)
     await session.delete(sprint)
     await session.flush()

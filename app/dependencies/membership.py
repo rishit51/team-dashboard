@@ -1,13 +1,13 @@
 from collections.abc import Callable
 
-from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.auth.users import current_user
 from app.db.db_connection import get_async_session
 from app.db.roles import ProjectMembership, UserRole
 from app.db.users import User
+from app.services import membership_services as svc
 
 
 def require_project_role(
@@ -18,27 +18,11 @@ def require_project_role(
         user: User = Depends(current_user),
         session: AsyncSession = Depends(get_async_session),
     ) -> ProjectMembership:
-        result = await session.execute(
-            select(ProjectMembership).where(
-                ProjectMembership.project_id == project_id,
-                ProjectMembership.user_id == user.id,
-            )
+        return await svc.require_membership(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            required_role=required_role,
         )
-
-        membership = result.scalar_one_or_none()
-
-        if membership is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have access to this project",
-            )
-
-        if required_role is not None and membership.role != required_role:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have the required role",
-            )
-
-        return membership
 
     return check_membership_privilege

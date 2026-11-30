@@ -1,10 +1,10 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.tasks import TaskNotFound
 from app.db.task_activity_log import TaskActivityLog
-from app.db.tasks import Task
 from app.db.users import User
+from app.schemas.task_activity_log import TaskActivityLogRead
+from app.services.task_services import get_task
 
 
 async def list_tasks_activity(
@@ -14,24 +14,12 @@ async def list_tasks_activity(
     task_id: int,
     limit: int = 50,
     offset: int = 0,
-) -> list[tuple[TaskActivityLog, str]]:
+) -> list[TaskActivityLogRead]:
     """
     List all the task activity for a non deleted task
     """
 
-    stmt = (
-        select(Task.id)
-        .where(Task.id == task_id)
-        .where(Task.deleted_at.is_(None))
-        .where(Task.project_id == project_id)
-    )
-
-    result = await session.execute(stmt)
-
-    task = result.scalar_one_or_none()
-
-    if task is None:
-        raise TaskNotFound(task_id=task_id)
+    await get_task(session, task_id=task_id, project_id=project_id)
     query = (
         select(TaskActivityLog, User.name.label("actor_name"))
         .join(User, User.id == TaskActivityLog.actor_id, isouter=True)
@@ -44,4 +32,14 @@ async def list_tasks_activity(
     )
     result = await session.execute(query)
 
-    return list(result.all())  # type: ignore
+    return [
+        TaskActivityLogRead(
+            id=activity.id,
+            task_id=activity.task_id,
+            actor_name=actor_name,
+            action=activity.action,
+            changes=activity.changes,
+            created_at=activity.created_at,
+        )
+        for activity, actor_name in result.all()
+    ]

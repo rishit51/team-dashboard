@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.base_exceptions import (
     ConflictError,
+    InvalidOperationError,
     NotFoundError,
     PermissionDeniedError,
     ValidationError,
@@ -11,6 +12,12 @@ from app.core.base_exceptions import (
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(InvalidOperationError)
+    async def invalid_operation(_: Request, exc: InvalidOperationError):
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST, content={"detail": str(exc)}
+        )
+
     @app.exception_handler(NotFoundError)
     async def not_found(_: Request, exc: NotFoundError):
         return JSONResponse(

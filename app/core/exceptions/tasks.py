@@ -1,4 +1,4 @@
-from app.core.base_exceptions import NotFoundError
+from app.core.base_exceptions import InvalidOperationError, NotFoundError
 
 
 class TaskNotFound(NotFoundError):
@@ -9,3 +9,10 @@ class TaskNotFound(NotFoundError):
     def __init__(self, task_id: int):
         super().__init__(f"Task {task_id} not found")
         self.task_id = task_id
+
+
+class AssigneeNotProjectMember(InvalidOperationError):
+    def __init__(self, user_id: int, project_id: int):
+        super().__init__("Assignee is not a member of this project")
+        self.user_id = user_id
+        self.project_id = project_id

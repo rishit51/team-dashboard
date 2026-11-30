@@ -1,19 +1,20 @@
-import os
 from logging.config import fileConfig
 
 from alembic import context
-from dotenv import load_dotenv
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
 
+from app.config.settings import get_settings
 from app.db import Base
-
-load_dotenv()
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-config.set_section_option("devdb", "sqlalchemy.url", os.environ.get("DEV_DATABASE"))
-config.set_section_option("testdb", "sqlalchemy.url", os.environ.get("TEST_DATABASE"))
+settings = get_settings()
+database_url = (
+    settings.test_database_url
+    if config.config_ini_section == "testdb"
+    else settings.sync_database_url
+)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -44,9 +45,8 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -63,11 +63,7 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_engine(database_url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

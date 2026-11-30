@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.auth.users import current_user
-from app.core.exceptions.tasks import TaskNotFound
 from app.db.db_connection import get_async_session
 from app.db.roles import UserRole
 from app.db.tasks import TaskPriority, TaskStatus
@@ -15,15 +14,7 @@ from app.schemas.tasks import (
     TaskSprintAssign,
     TaskUpdate,
 )
-from app.services.task_services import (
-    assign_task,
-    assign_task_to_sprint,
-    create_task,
-    get_task,
-    list_tasks,
-    soft_delete_task,
-    update_task,
-)
+from app.services import task_services as svc
 
 task_router = APIRouter(
     prefix="/projects",
@@ -43,16 +34,11 @@ async def create_task_endpoint(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await create_task(
+    return await svc.create_task(
         session,
         project_id=project_id,
         created_by=user.id,
-        title=payload.title,
-        description=payload.description,
-        priority=payload.priority,
-        story_points=payload.story_points,
-        sprint_id=payload.sprint_id,
-        due_date=payload.due_date,
+        **payload.model_dump(),
     )
 
 
@@ -73,7 +59,7 @@ async def list_tasks_endpoint(
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await list_tasks(
+    return await svc.list_tasks(
         session,
         project_id=project_id,
         task_status=task_status,
@@ -94,12 +80,7 @@ async def get_task_endpoint(
     task_id: int,
     session: AsyncSession = Depends(get_async_session),
 ):
-    task = await get_task(session, task_id=task_id, project_id=project_id)
-
-    if task is None:
-        raise TaskNotFound(task_id=task_id)
-
-    return task
+    return await svc.get_task(session, task_id=task_id, project_id=project_id)
 
 
 @task_router.patch(
@@ -114,13 +95,12 @@ async def update_task_endpoint(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    updates = payload.model_dump(exclude_unset=True)
-    return await update_task(
+    return await svc.update_task(
         session,
         task_id=task_id,
         project_id=project_id,
         actor_id=user.id,
-        updates=updates,
+        updates=payload.model_dump(exclude_unset=True),
     )
 
 
@@ -136,7 +116,7 @@ async def assign_task_endpoint(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await assign_task(
+    return await svc.assign_task(
         session,
         task_id=task_id,
         project_id=project_id,
@@ -157,7 +137,7 @@ async def delete_task_endpoint(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await soft_delete_task(
+    return await svc.soft_delete_task(
         session,
         task_id=task_id,
         project_id=project_id,
@@ -177,7 +157,7 @@ async def assign_sprint_endpoint(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    return await assign_task_to_sprint(
+    return await svc.assign_task_to_sprint(
         session,
         sprint_id=payload.sprint_id,
         actor_id=user.id,

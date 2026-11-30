@@ -17,3 +17,7 @@ class PermissionDeniedError(DomainError):
 
 class ValidationError(DomainError):
     pass
+
+
+class InvalidOperationError(DomainError):
+    """The requested operation conflicts with a domain relationship."""

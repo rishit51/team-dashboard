@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.db.roles import UserRole
 
@@ -8,13 +8,15 @@ class MembershipCreate(BaseModel):
     role: UserRole
 
 
-class MembershipRead(BaseModel):
+class MembershipRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     project_id: int
     user_id: int
-    email: str
-    name: str
     role: UserRole
 
-    class Config:
-        from_attributes = True
+
+class MembershipRead(MembershipRecord):
+    email: str
+    name: str

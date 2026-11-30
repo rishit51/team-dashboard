@@ -1,18 +1,16 @@
-import os
-
 from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
-from sqlalchemy import Integer
 
+from app.config.settings import Settings, get_settings
 from app.db.db_connection import get_user_db
 from app.db.users import User
 
-SECRET = os.environ.get("SECRET", "SECRET")
 
-
-class UserManager(IntegerIDMixin, BaseUserManager[User, Integer]):
-    reset_password_token_secret = SECRET
-    verification_token_secret = SECRET
+class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
+    def __init__(self, user_db, settings: Settings):
+        super().__init__(user_db)
+        self.reset_password_token_secret = settings.secret.get_secret_value()
+        self.verification_token_secret = settings.secret.get_secret_value()
 
     async def on_after_register(self, user: User, request: Request | None = None):
         print(f"User {user.id} has registered.")
@@ -28,5 +26,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, Integer]):
         print(f"Verification requested for user {user.id}. Verification token: {token}")
 
 
-async def get_user_manager(user_db=Depends(get_user_db)):
-    yield UserManager(user_db)
+async def get_user_manager(
+    user_db=Depends(get_user_db), settings: Settings = Depends(get_settings)
+):
+    yield UserManager(user_db, settings)

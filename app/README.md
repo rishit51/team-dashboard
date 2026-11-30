@@ -1,5 +1,30 @@
 # Team Dashboard Backend (`app/`) - Architecture & Progress Report
 
+## Route and service contract
+
+Project, membership, sprint, task, and activity routers handle HTTP input,
+authentication dependencies, response models, and status codes. They delegate
+operations to the corresponding service module using the `svc` alias.
+
+Services perform database operations, enforce business rules, assemble joined
+read models, and raise domain exceptions. Single-record getters return a record
+or raise the corresponding `NotFound` exception. Permission dependencies delegate
+membership and role decisions to the membership service.
+
+`core/error_handlers.py` is the HTTP translation boundary: invalid operations map
+to 400, permission failures to 403, missing records to 404, conflicts to 409,
+and domain validation failures to 422. Services do not import FastAPI.
+Only known PostgreSQL constraint violations are translated into conflict errors;
+unexpected database errors propagate so that the session dependency rolls back.
+
+Run the service and in-process API tests without PostgreSQL or Docker:
+
+```bash
+uv run --extra test pytest tests/unit
+```
+
+The original `tests/models` suite still requires its Docker database fixture.
+
 ## 1. Executive Summary
 
 The `app/` directory contains the backend implementation for a **Team Dashboard & Agile Task Management Platform**. Built with **FastAPI** and **SQLAlchemy 2.0 (Async)**, the application is designed to support multi-tenant project spaces, role-based access control (RBAC), sprint planning, task tracking with status workflows, audit logging, and threaded task comments.
@@ -22,10 +47,11 @@ The core foundational domains—**Authentication with user names, Projects, Proj
 
 ```
 app/
-├── __init__.py                  # Environment initialization (loads .env)
+├── __init__.py                  # Application package
 ├── main.py                      # FastAPI application entry point, router mounting & error handlers
 ├── config/
 │   ├── __init__.py
+│   ├── settings.py              # Validated environment and .env configuration
 │   └── auth/                    # Authentication configuration
 │       ├── __init__.py
 │       ├── backend.py           # Bearer transport & database strategy binding
@@ -133,7 +159,7 @@ app/
 - **User Services**:
   - `search_users(session, query, limit)`: Performs case-insensitive matching across `name` and `email` for user lookups.
 - **Shortcomings**:
-  - `SECRET = "SECRET"` is hardcoded in both [backend.py](file:///home/hp/Downloads/team-dashboard/project/app/config/auth/backend.py#L5) and [user_manager.py](file:///home/hp/Downloads/team-dashboard/project/app/config/auth/user_manager.py#L8) rather than reading from environment variables.
+  - Database connection fields, authentication secrets, and token lifetime are centralized in `app/config/settings.py`, loaded from environment variables or the root `.env`. Authentication receives settings through FastAPI dependencies; database and migration setup use the cached `get_settings()` provider.
   - The password reset router (`get_reset_password_router`), verify router (`get_verify_router`), and users router (`get_users_router`) are not mounted.
 
 ### 3.4. Database Infrastructure (`app/db/db_connection.py`, `app/db/base.py`)
@@ -274,8 +300,8 @@ app/
    - Project members cannot be removed or have their roles altered.
 3. **Task Filtering Limitations**:
    - `list_tasks` supports filtering by `status`, `priority`, and `sprint_id`, but lacks filtering by `assignee_id` (a critical feature for personal task views).
-4. **Database Configuration Inconsistency**:
-   - `app/db/db_connection.py` defaults to `POSTGRES_DB = "inventory"` on port `8050`, which appears to be a legacy copy-paste from an inventory management project.
+4. **Database Configuration**:
+   - `app/config/settings.py` provides validated connection settings and builds SQLAlchemy URLs for the asynchronous application and synchronous migrations. Existing local defaults (`inventory`, port `8050`) are preserved and configurable.
 
 ---
 
