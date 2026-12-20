@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -10,9 +11,19 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { configureApiClient } from '../api/client';
 import { authApi } from '../api/endpoints';
-import type { RegisterRequest } from '../types/api';
+import { ApiError } from '../api/errors';
+import type { RegisterRequest, UserRead } from '../types/api';
 
 const SESSION_STORAGE_KEY = 'team_dashboard_session';
+
+function isValidUserRead(profile: UserRead | null | undefined): profile is UserRead {
+  return Boolean(
+    profile &&
+      typeof profile.id === 'number' &&
+      typeof profile.email === 'string' &&
+      typeof profile.name === 'string',
+  );
+}
 
 export interface AuthSession {
   token: string;
@@ -72,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sessionRef = useRef<AuthSession | null>(session);
   sessionRef.current = session;
+  const resolvedTokenRef = useRef<string | null>(null);
 
   const updateSession = useCallback((next: AuthSession | null) => {
     sessionRef.current = next;
@@ -81,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const handleUnauthorized = useCallback(() => {
     if (!sessionRef.current) return;
+    resolvedTokenRef.current = null;
     updateSession(null);
     setSessionExpired(true);
     queryClient.clear();
@@ -91,6 +104,62 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     getToken: () => sessionRef.current?.token ?? null,
     onUnauthorized: handleUnauthorized,
   });
+
+  const applyServerProfile = useCallback(
+    (token: string, profile: UserRead) => {
+      const current = sessionRef.current;
+      if (!current || current.token !== token) return;
+      if (
+        current.userId === profile.id &&
+        current.name === profile.name &&
+        current.email === profile.email
+      ) {
+        return;
+      }
+      updateSession({
+        ...current,
+        userId: profile.id,
+        name: profile.name,
+        email: profile.email,
+      });
+    },
+    [updateSession],
+  );
+
+  // Resolve user profile from the server when restoring a stored session.
+  useEffect(() => {
+    const token = session?.token ?? null;
+    if (!token) {
+      resolvedTokenRef.current = null;
+      return;
+    }
+    if (resolvedTokenRef.current === token) {
+      return;
+    }
+    resolvedTokenRef.current = token;
+    const controller = new AbortController();
+    let settled = false;
+
+    authApi
+      .me(controller.signal)
+      .then((profile) => {
+        settled = true;
+        if (!controller.signal.aborted && isValidUserRead(profile)) {
+          applyServerProfile(token, profile);
+        }
+      })
+      .catch(() => {
+        settled = true;
+        // 401 is handled by apiRequest's onUnauthorized callback.
+      });
+
+    return () => {
+      controller.abort();
+      if (!settled && resolvedTokenRef.current === token) {
+        resolvedTokenRef.current = null;
+      }
+    };
+  }, [session?.token, applyServerProfile]);
 
   const clearSessionExpired = useCallback(() => {
     setSessionExpired(false);
@@ -104,14 +173,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const sameUser = prev && prev.email.toLowerCase() === normalizedEmail.toLowerCase();
       queryClient.clear();
       setSessionExpired(false);
+      resolvedTokenRef.current = res.access_token;
       updateSession({
         token: res.access_token,
         email: normalizedEmail,
         userId: sameUser ? prev.userId : undefined,
         name: sameUser ? prev.name : undefined,
       });
+      try {
+        const profile = await authApi.me();
+        if (isValidUserRead(profile)) {
+          applyServerProfile(res.access_token, profile);
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          throw err;
+        }
+      }
     },
-    [queryClient, updateSession],
+    [applyServerProfile, queryClient, updateSession],
   );
 
   const registerAndLogin = useCallback(
@@ -125,18 +205,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const loginRes = await authApi.login(user.email, payload.password);
         queryClient.clear();
         setSessionExpired(false);
+        resolvedTokenRef.current = loginRes.access_token;
         updateSession({
           token: loginRes.access_token,
           email: user.email,
           userId: user.id,
           name: user.name,
         });
+        try {
+          const profile = await authApi.me();
+          if (isValidUserRead(profile)) {
+            applyServerProfile(loginRes.access_token, profile);
+          }
+        } catch {
+          // Profile is already populated from registration response.
+        }
         return { autoLoggedIn: true };
       } catch {
         return { autoLoggedIn: false };
       }
     },
-    [queryClient, updateSession],
+    [applyServerProfile, queryClient, updateSession],
   );
 
   const logout = useCallback(async () => {
@@ -147,6 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear local session regardless of server logout errors (e.g. already expired token)
     } finally {
+      resolvedTokenRef.current = null;
       updateSession(null);
       setSessionExpired(false);
       queryClient.clear();

@@ -84,6 +84,10 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.board-card.is-moving {
+  opacity: 0.72;
+}
+
 .board-card.is-done .board-card-title {
   color: var(--text-secondary);
   text-decoration: line-through;

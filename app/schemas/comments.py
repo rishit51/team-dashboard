@@ -1,6 +1,14 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _ensure_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class CommentUpdate(BaseModel):
@@ -29,6 +37,11 @@ class CommentRecord(BaseModel):
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None
+
+    @field_validator("created_at", "updated_at", "deleted_at")
+    @classmethod
+    def normalize_utc(cls, value: datetime | None) -> datetime | None:
+        return _ensure_utc(value)
 
 
 class CommentRead(CommentRecord):

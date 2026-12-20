@@ -15,9 +15,14 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
-import { useProjectsList, useProjectWorkspace } from '../../hooks/useProjectContext';
+import {
+  isProjectArchived,
+  useProjectsList,
+  useProjectWorkspace,
+} from '../../hooks/useProjectContext';
 import { useTheme, type ThemePreference } from '../../hooks/useTheme';
 import { Button } from '../ui/Button';
+import { ErrorBanner } from '../ui/Feedback';
 import { Select } from '../ui/FormControls';
 import { RoleBadge } from '../ui/StatusBadge';
 import './layout.css';
@@ -31,7 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { session, logout } = useAuth();
   const { preference, setPreference } = useTheme();
   const { data: projects } = useProjectsList();
-  const { project, role } = useProjectWorkspace(hasProject ? projectId : null);
+  const { project, role, isArchived } = useProjectWorkspace(hasProject ? projectId : null);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -143,7 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <option value="">Select a project...</option>
               {(projects ?? []).map((p) => (
                 <option key={p.id} value={String(p.id)}>
-                  {p.name}
+                  {isProjectArchived(p) ? `${p.name} (Archived)` : p.name}
                 </option>
               ))}
             </Select>
@@ -152,8 +157,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {hasProject ? (
           <nav className="sidebar-section" aria-label="Project sections">
-            <div className="sidebar-section-label">
-              {project ? project.name : `Project #${projectId}`}
+            <div
+              className="sidebar-section-label"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {project ? project.name : `Project #${projectId}`}
+              </span>
+              {isArchived ? <span className="ui-pill ui-pill--neutral">Archived</span> : null}
             </div>
             {navItems.map(({ to, label, icon: Icon }) => (
               <NavLink
@@ -240,10 +256,25 @@ export function AppShell({ children }: { children: ReactNode }) {
               {hasProject ? (project?.name ?? `Project #${projectId}`) : 'Projects'}
             </span>
           </div>
-          {role ? <RoleBadge role={role} /> : null}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {hasProject && isArchived ? (
+              <span className="ui-pill ui-pill--neutral">Archived</span>
+            ) : null}
+            {role ? <RoleBadge role={role} /> : null}
+          </div>
         </header>
 
-        <main className="app-main">{children}</main>
+        <main className="app-main">
+          {hasProject && isArchived ? (
+            <div className="page-container" style={{ paddingBottom: 0 }}>
+              <ErrorBanner
+                tone="warning"
+                message="This project is archived. Workspace items are read-only."
+              />
+            </div>
+          ) : null}
+          {children}
+        </main>
       </div>
     </div>
   );

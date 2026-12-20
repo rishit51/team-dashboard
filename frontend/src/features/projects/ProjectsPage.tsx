@@ -10,7 +10,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { EmptyState, ErrorBanner, Skeleton } from '../../components/ui/Feedback';
 import { FormField, Input, Textarea, useFieldIds } from '../../components/ui/FormControls';
 import { useToast } from '../../components/ui/Toast';
-import { useProjectsList } from '../../hooks/useProjectContext';
+import { isProjectArchived, useProjectsList } from '../../hooks/useProjectContext';
 import { formatShortDate } from '../../utils/dates';
 import './projects.css';
 
@@ -119,32 +119,38 @@ export function ProjectsPage() {
         />
       ) : (
         <div className="projects-grid">
-          {projects.map((project) => (
-            <article key={project.id} className="project-card">
-              <div className="project-card-header">
-                <h2 className="project-card-title">{project.name}</h2>
-                <span className="ui-pill ui-pill--neutral tabular-nums">#{project.id}</span>
-              </div>
-              <p className="project-card-desc">
-                {project.description ? project.description : 'No description provided.'}
-              </p>
-              <div className="project-card-meta">
-                <span className="tabular-nums">
-                  Updated {formatShortDate(project.updated_at)}
-                </span>
-                <div className="project-card-actions">
-                  <Link
-                    to={`/projects/${project.id}/overview`}
-                    className="ui-btn ui-btn--secondary ui-btn--sm"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    <span>Open</span>
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </Link>
+          {projects.map((project) => {
+            const archived = isProjectArchived(project);
+            return (
+              <article key={project.id} className="project-card">
+                <div className="project-card-header">
+                  <h2 className="project-card-title">{project.name}</h2>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {archived ? <span className="ui-pill ui-pill--neutral">Archived</span> : null}
+                    <span className="ui-pill ui-pill--neutral tabular-nums">#{project.id}</span>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+                <p className="project-card-desc">
+                  {project.description ? project.description : 'No description provided.'}
+                </p>
+                <div className="project-card-meta">
+                  <span className="tabular-nums">
+                    Updated {formatShortDate(project.updated_at)}
+                  </span>
+                  <div className="project-card-actions">
+                    <Link
+                      to={`/projects/${project.id}/overview`}
+                      className="ui-btn ui-btn--secondary ui-btn--sm"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <span>Open</span>
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 

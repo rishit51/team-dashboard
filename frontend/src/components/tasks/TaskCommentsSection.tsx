@@ -5,6 +5,7 @@ import { commentsApi } from '../../api/endpoints';
 import { getErrorMessage } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
 import { useAuth } from '../../auth/AuthContext';
+import { useProjectWorkspace } from '../../hooks/useProjectContext';
 import type { CommentRead } from '../../types/api';
 import { formatDateTime, formatRelativeTime } from '../../utils/dates';
 import { Button } from '../ui/Button';
@@ -21,7 +22,7 @@ interface CommentThreadProps {
   taskId: number;
   comment: CommentRead;
   currentUserId?: number;
-  isManager: boolean;
+  canWrite: boolean;
   onRootChanged: () => void;
 }
 
@@ -31,7 +32,7 @@ function CommentItemRow({
   comment,
   isReply,
   currentUserId,
-  isManager,
+  canWrite,
   onMutated,
 }: {
   projectId: number;
@@ -39,14 +40,14 @@ function CommentItemRow({
   comment: CommentRead;
   isReply: boolean;
   currentUserId?: number;
-  isManager: boolean;
+  canWrite: boolean;
   onMutated: () => void;
 }) {
   const { showToast } = useToast();
   const isDeleted = comment.deleted_at !== null;
   const isAuthor = currentUserId !== undefined && comment.author_id === currentUserId;
-  const canEdit = !isDeleted && isAuthor;
-  const canDelete = !isDeleted && (isAuthor || isManager);
+  const canEdit = canWrite && !isDeleted && isAuthor;
+  const canDelete = canWrite && !isDeleted;
   const wasEdited =
     !isDeleted && comment.updated_at && comment.updated_at !== comment.created_at;
 
@@ -136,7 +137,7 @@ function CommentItemRow({
         ) : null}
       </div>
 
-      {editing ? (
+      {editing && canEdit ? (
         <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {editError ? <ErrorBanner message={editError} /> : null}
           <MentionTextarea
@@ -189,7 +190,7 @@ function CommentThread({
   taskId,
   comment,
   currentUserId,
-  isManager,
+  canWrite,
   onRootChanged,
 }: CommentThreadProps) {
   const queryClient = useQueryClient();
@@ -256,7 +257,7 @@ function CommentThread({
         comment={comment}
         isReply={false}
         currentUserId={currentUserId}
-        isManager={isManager}
+        canWrite={canWrite}
         onMutated={onRootChanged}
       />
 
@@ -277,17 +278,19 @@ function CommentThread({
           </span>
         </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setReplyOpen((v) => !v);
-            setExpanded(true);
-          }}
-        >
-          <Reply size={14} aria-hidden="true" />
-          <span>Reply</span>
-        </Button>
+        {canWrite ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setReplyOpen((v) => !v);
+              setExpanded(true);
+            }}
+          >
+            <Reply size={14} aria-hidden="true" />
+            <span>Reply</span>
+          </Button>
+        ) : null}
       </div>
 
       {expanded ? (
@@ -309,7 +312,7 @@ function CommentThread({
                     comment={reply}
                     isReply={true}
                     currentUserId={currentUserId}
-                    isManager={isManager}
+                    canWrite={canWrite}
                     onMutated={invalidateRepliesAndRoot}
                   />
                 </div>
@@ -345,7 +348,7 @@ function CommentThread({
             </>
           )}
 
-          {replyOpen ? (
+          {canWrite && replyOpen ? (
             <form
               onSubmit={handleReplySubmit}
               style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}
@@ -387,15 +390,25 @@ function CommentThread({
 export function TaskCommentsSection({
   projectId,
   taskId,
-  isManager,
+  isManager: _isManager,
+  canManage: canManageProp,
+  isArchived: isArchivedProp,
 }: {
   projectId: number;
   taskId: number;
-  isManager: boolean;
+  isManager?: boolean;
+  canManage?: boolean;
+  isArchived?: boolean;
 }) {
   const { session } = useAuth();
+  const { canManage: workspaceCanManage, isArchived: workspaceArchived } =
+    useProjectWorkspace(projectId);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+
+  const isArchived = isArchivedProp ?? workspaceArchived;
+  const canWrite =
+    canManageProp !== undefined ? canManageProp && !isArchived : workspaceCanManage;
 
   const [offset, setOffset] = useState(0);
   const [body, setBody] = useState('');
@@ -445,23 +458,27 @@ export function TaskCommentsSection({
 
   return (
     <section className="task-section" aria-label="Comments">
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {formError ? <ErrorBanner message={formError} /> : null}
-        <MentionTextarea
+      {canWrite ? (
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {formError ? <ErrorBanner message={formError} /> : null}
+          <MentionTextarea
             projectId={projectId}
-          placeholder="Add a comment..."
-          value={body}
-          onValueChange={setBody}
-          rows={2}
-          disabled={createMutation.isPending}
-          aria-label="New comment"
-        />
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Button type="submit" variant="primary" size="sm" loading={createMutation.isPending}>
-            Post comment
-          </Button>
-        </div>
-      </form>
+            placeholder="Add a comment..."
+            value={body}
+            onValueChange={setBody}
+            rows={2}
+            disabled={createMutation.isPending}
+            aria-label="New comment"
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button type="submit" variant="primary" size="sm" loading={createMutation.isPending}>
+              Post comment
+            </Button>
+          </div>
+        </form>
+      ) : isArchived ? (
+        <p className="page-subtitle">This project is archived. Comments are read-only.</p>
+      ) : null}
 
       {commentsQuery.isLoading ? (
         <div className="comment-list">
@@ -488,7 +505,7 @@ export function TaskCommentsSection({
               taskId={taskId}
               comment={comment}
               currentUserId={session?.userId}
-              isManager={isManager}
+              canWrite={canWrite}
               onRootChanged={invalidateComments}
             />
           ))}

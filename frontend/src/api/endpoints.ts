@@ -1,4 +1,14 @@
 import { apiRequest } from './client';
+import {
+  validateCommentRead,
+  validateMembershipRead,
+  validatePaginatedResponse,
+  validateProjectRead,
+  validateSprintRead,
+  validateTaskActivityLogRead,
+  validateTaskRead,
+  validateUserRead,
+} from './validation';
 import type {
   CommentCreate,
   CommentList,
@@ -6,9 +16,12 @@ import type {
   CommentUpdate,
   LoginResponse,
   MembershipCreate,
+  MembershipList,
   MembershipRead,
   MembershipRecord,
+  PaginatedResponse,
   ProjectCreate,
+  ProjectList,
   ProjectRead,
   ProjectUpdate,
   RegisterRequest,
@@ -19,9 +32,12 @@ import type {
   SprintRead,
   SprintStatus,
   SprintUpdate,
+  TaskActivityLogList,
   TaskActivityLogRead,
   TaskAssign,
   TaskCreate,
+  TaskList,
+  TaskOrderBy,
   TaskPriority,
   TaskRead,
   TaskSprintAssign,
@@ -30,7 +46,11 @@ import type {
   UserRead,
 } from '../types/api';
 
-function buildQuery(params: Record<string, string | number | undefined | null>): string {
+const MAX_PAGE_SIZE = 100;
+
+function buildQuery(
+  params: Record<string, string | number | boolean | undefined | null>,
+): string {
   const sp = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') {
@@ -39,6 +59,44 @@ function buildQuery(params: Record<string, string | number | undefined | null>):
   }
   const str = sp.toString();
   return str ? `?${str}` : '';
+}
+
+async function exhaustPages<T>(
+  fetchPage: (limit: number, offset: number) => Promise<PaginatedResponse<T>>,
+): Promise<{ items: T[]; total: number; complete: boolean; pagesFetched: number }> {
+  let offset = 0;
+  let total = 0;
+  let pagesFetched = 0;
+  const items: T[] = [];
+
+  while (true) {
+    const page = await fetchPage(MAX_PAGE_SIZE, offset);
+    pagesFetched += 1;
+    items.push(...page.items);
+    total = page.total;
+
+    if (
+      items.length >= page.total ||
+      page.items.length === 0 ||
+      page.items.length < page.limit
+    ) {
+      break;
+    }
+
+    offset += page.items.length;
+  }
+
+  return {
+    items,
+    total,
+    complete: items.length >= total,
+    pagesFetched,
+  };
+}
+
+export interface PaginationParams {
+  limit?: number;
+  offset?: number;
 }
 
 export const authApi = {
@@ -69,11 +127,40 @@ export const authApi = {
       handleUnauthorized: false,
     });
   },
+
+  async me(signal?: AbortSignal): Promise<UserRead> {
+    const raw = await apiRequest<unknown>('/users/me', { signal });
+    return validateUserRead(raw, '/users/me');
+  },
 };
 
+export interface ListProjectsParams extends PaginationParams {
+  archived?: boolean;
+}
+
 export const projectsApi = {
-  list(): Promise<ProjectRead[]> {
-    return apiRequest<ProjectRead[]>('/projects');
+  async listPage(
+    params: ListProjectsParams = {},
+    signal?: AbortSignal,
+  ): Promise<ProjectList> {
+    const query = buildQuery({
+      archived: params.archived,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    const path = `/projects${query}`;
+    const raw = await apiRequest<unknown>(path, { signal });
+    return validatePaginatedResponse(raw, path, validateProjectRead);
+  },
+
+  async list(
+    params: Omit<ListProjectsParams, 'limit' | 'offset'> = {},
+    signal?: AbortSignal,
+  ): Promise<ProjectRead[]> {
+    const result = await exhaustPages((limit, offset) =>
+      projectsApi.listPage({ ...params, limit, offset }, signal),
+    );
+    return result.items;
   },
 
   get(projectId: number): Promise<ProjectRead> {
@@ -96,8 +183,25 @@ export const projectsApi = {
 };
 
 export const membersApi = {
-  list(projectId: number): Promise<MembershipRead[]> {
-    return apiRequest<MembershipRead[]>(`/projects/${projectId}/members`);
+  async listPage(
+    projectId: number,
+    params: PaginationParams = {},
+    signal?: AbortSignal,
+  ): Promise<MembershipList> {
+    const query = buildQuery({
+      limit: params.limit,
+      offset: params.offset,
+    });
+    const path = `/projects/${projectId}/members${query}`;
+    const raw = await apiRequest<unknown>(path, { signal });
+    return validatePaginatedResponse(raw, path, validateMembershipRead);
+  },
+
+  async list(projectId: number, signal?: AbortSignal): Promise<MembershipRead[]> {
+    const result = await exhaustPages((limit, offset) =>
+      membersApi.listPage(projectId, { limit, offset }, signal),
+    );
+    return result.items;
   },
 
   add(projectId: number, payload: MembershipCreate): Promise<MembershipRecord> {
@@ -108,16 +212,14 @@ export const membersApi = {
   },
 };
 
-export interface ListSprintsParams {
-  limit?: number;
-  offset?: number;
+export interface ListSprintsParams extends PaginationParams {
   status?: SprintStatus;
   order_by?: SprintOrderBy;
   order?: SortOrder;
 }
 
 export const sprintsApi = {
-  list(projectId: number, params: ListSprintsParams = {}): Promise<SprintList> {
+  async list(projectId: number, params: ListSprintsParams = {}): Promise<SprintList> {
     const query = buildQuery({
       limit: params.limit,
       offset: params.offset,
@@ -125,31 +227,25 @@ export const sprintsApi = {
       order_by: params.order_by,
       order: params.order,
     });
-    return apiRequest<SprintList>(`/projects/${projectId}/sprints${query}`);
+    const path = `/projects/${projectId}/sprints${query}`;
+    const raw = await apiRequest<unknown>(path);
+    return validatePaginatedResponse(raw, path, validateSprintRead);
   },
 
   async listAll(projectId: number): Promise<{ items: SprintRead[]; total: number; complete: boolean }> {
-    const limit = 100;
-    let offset = 0;
-    const all: SprintRead[] = [];
-    let total = 0;
-
-    while (true) {
-      const page = await sprintsApi.list(projectId, {
+    const result = await exhaustPages((limit, offset) =>
+      sprintsApi.list(projectId, {
         limit,
         offset,
         order_by: 'created_at',
         order: 'desc',
-      });
-      all.push(...page.items);
-      total = page.total;
-      if (all.length >= page.total || page.items.length < limit) {
-        break;
-      }
-      offset += limit;
-    }
-
-    return { items: all, total, complete: all.length >= total };
+      }),
+    );
+    return {
+      items: result.items,
+      total: result.total,
+      complete: result.complete,
+    };
   },
 
   get(projectId: number, sprintId: number): Promise<SprintRead> {
@@ -177,63 +273,73 @@ export const sprintsApi = {
   },
 };
 
-export interface ListTasksParams {
+export interface ListTasksParams extends PaginationParams {
   status?: TaskStatus;
   priority?: TaskPriority;
   sprint_id?: number;
-  limit?: number;
-  offset?: number;
+  assignee_id?: number;
+  unassigned?: boolean;
+  backlog?: boolean;
+  overdue?: boolean;
+  search?: string;
+  order_by?: TaskOrderBy;
+  order?: SortOrder;
 }
 
 export interface AllTasksResult {
   items: TaskRead[];
+  total: number;
   complete: boolean;
   pagesFetched: number;
 }
 
 export const tasksApi = {
-  list(projectId: number, params: ListTasksParams = {}, signal?: AbortSignal): Promise<TaskRead[]> {
+  async listPage(
+    projectId: number,
+    params: ListTasksParams = {},
+    signal?: AbortSignal,
+  ): Promise<TaskList> {
+    const trimmedSearch = params.search?.trim();
     const query = buildQuery({
       status: params.status,
       priority: params.priority,
       sprint_id: params.sprint_id,
+      assignee_id: params.assignee_id,
+      unassigned: params.unassigned,
+      backlog: params.backlog,
+      overdue: params.overdue,
+      search: trimmedSearch || undefined,
+      order_by: params.order_by,
+      order: params.order,
       limit: params.limit,
       offset: params.offset,
     });
-    return apiRequest<TaskRead[]>(`/projects/${projectId}/tasks${query}`, { signal });
+    const path = `/projects/${projectId}/tasks${query}`;
+    const raw = await apiRequest<unknown>(path, { signal });
+    return validatePaginatedResponse(raw, path, validateTaskRead);
+  },
+
+  async list(
+    projectId: number,
+    params: ListTasksParams = {},
+    signal?: AbortSignal,
+  ): Promise<TaskRead[]> {
+    const page = await tasksApi.listPage(projectId, params, signal);
+    return page.items;
   },
 
   /**
-   * Iteratively fetches all paginated task pages (100 per page) because
-   * GET /projects/{id}/tasks does not return a total count.
+   * Iteratively fetches all paginated task pages (100 per page) using the
+   * paginated backend response envelope.
    */
   async listAll(
     projectId: number,
     filters: Omit<ListTasksParams, 'limit' | 'offset'> = {},
     signal?: AbortSignal,
   ): Promise<AllTasksResult> {
-    const pageSize = 100;
-    let offset = 0;
-    let pagesFetched = 0;
-    const all: TaskRead[] = [];
-
-    while (true) {
-      const page = await tasksApi.list(
-        projectId,
-        {
-          ...filters,
-          limit: pageSize,
-          offset,
-        },
-        signal,
-      );
-      pagesFetched += 1;
-      all.push(...page);
-      if (page.length < pageSize) {
-        return { items: all, complete: true, pagesFetched };
-      }
-      offset += pageSize;
-    }
+    return exhaustPages((limit, offset) =>
+      tasksApi.listPage(projectId, { ...filters, limit, offset }, signal),
+    );
   },
 
   get(projectId: number, taskId: number): Promise<TaskRead> {
@@ -276,26 +382,58 @@ export const tasksApi = {
   },
 };
 
+export interface ListActivityParams extends PaginationParams {
+  order?: SortOrder;
+}
+
 export const activityApi = {
-  list(projectId: number, taskId: number): Promise<TaskActivityLogRead[]> {
-    return apiRequest<TaskActivityLogRead[]>(`/projects/${projectId}/tasks/${taskId}/activity`);
+  async listPage(
+    projectId: number,
+    taskId: number,
+    params: ListActivityParams = {},
+    signal?: AbortSignal,
+  ): Promise<TaskActivityLogList> {
+    const query = buildQuery({
+      limit: params.limit,
+      offset: params.offset,
+      order: params.order,
+    });
+    const path = `/projects/${projectId}/tasks/${taskId}/activity${query}`;
+    const raw = await apiRequest<unknown>(path, { signal });
+    return validatePaginatedResponse(raw, path, validateTaskActivityLogRead);
+  },
+
+  async list(
+    projectId: number,
+    taskId: number,
+    params: Omit<ListActivityParams, 'limit' | 'offset'> = {},
+    signal?: AbortSignal,
+  ): Promise<TaskActivityLogRead[]> {
+    const result = await exhaustPages((limit, offset) =>
+      activityApi.listPage(projectId, taskId, { ...params, limit, offset }, signal),
+    );
+    return result.items;
   },
 };
 
-export interface ListCommentsParams {
+export interface ListCommentsParams extends PaginationParams {
   parent_id?: number;
-  limit?: number;
-  offset?: number;
 }
 
 export const commentsApi = {
-  list(projectId: number, taskId: number, params: ListCommentsParams = {}): Promise<CommentList> {
+  async list(
+    projectId: number,
+    taskId: number,
+    params: ListCommentsParams = {},
+  ): Promise<CommentList> {
     const query = buildQuery({
       parent_id: params.parent_id,
       limit: params.limit,
       offset: params.offset,
     });
-    return apiRequest<CommentList>(`/projects/${projectId}/tasks/${taskId}/comments${query}`);
+    const path = `/projects/${projectId}/tasks/${taskId}/comments${query}`;
+    const raw = await apiRequest<unknown>(path);
+    return validatePaginatedResponse(raw, path, validateCommentRead);
   },
 
   create(projectId: number, taskId: number, payload: CommentCreate): Promise<CommentRecord> {

@@ -7,10 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.exceptions.comments import (
-    CommentNotFound, CommentPermissionDenied, InvalidCommentData, InvalidReply,
+    CommentNotFound,
+    CommentPermissionDenied,
+    InvalidCommentData,
+    InvalidReply,
 )
+from app.core.exceptions.tasks import TaskNotFound
 from app.db.comments import Comment
-from app.db.roles import ProjectMembership, UserRole
+from app.db.roles import ProjectMembership
+from app.db.tasks import Task
 from app.db.users import User
 from app.schemas.comments import CommentCreate, CommentList, CommentRead, CommentUpdate
 from app.services.membership_services import require_membership
@@ -22,6 +27,13 @@ def _validate(schema, values):
         return schema.model_validate(values).model_dump()
     except SchemaValidationError as exc:
         raise InvalidCommentData("; ".join(error["msg"] for error in exc.errors())) from exc
+
+
+def _utc_now_for(column) -> datetime:
+    now = datetime.now(timezone.utc)
+    if not getattr(getattr(column, "type", None), "timezone", False):
+        return now.replace(tzinfo=None)
+    return now
 
 
 MENTION_PATTERN = re.compile(r"@\[([^\]\r\n]+)\]\(user:([1-9][0-9]*)\)")
@@ -50,10 +62,25 @@ async def _validate_mentions(session: AsyncSession, *, project_id: int, body: st
     return MENTION_PATTERN.sub(lambda match: f"@[{labels[int(match[2])]}](user:{match[2]})", body)
 
 
-async def _get_comment(session: AsyncSession, *, task_id: int, comment_id: int) -> Comment:
+async def _lock_task(session: AsyncSession, *, project_id: int, task_id: int) -> Task:
     result = await session.execute(
-        select(Comment).where(Comment.id == comment_id, Comment.task_id == task_id)
+        select(Task)
+        .where(Task.id == task_id, Task.project_id == project_id, Task.deleted_at.is_(None))
+        .with_for_update()
     )
+    task = result.scalar_one_or_none()
+    if task is None:
+        raise TaskNotFound(task_id)
+    return task
+
+
+async def _get_comment(
+    session: AsyncSession, *, task_id: int, comment_id: int, for_update: bool = False
+) -> Comment:
+    stmt = select(Comment).where(Comment.id == comment_id, Comment.task_id == task_id)
+    if for_update:
+        stmt = stmt.with_for_update()
+    result = await session.execute(stmt)
     comment = result.scalar_one_or_none()
     if comment is None:
         raise CommentNotFound(comment_id)
@@ -64,11 +91,14 @@ async def create_comment(
     session: AsyncSession, *, project_id: int, task_id: int, author_id: int,
     body: str, parent_id: int | None = None,
 ) -> Comment:
-    """Create a comment or one-level reply. Membership is checked by the route."""
+    """Create a comment or one-level reply for an active project member."""
     fields = _validate(CommentCreate, {"body": body, "parent_id": parent_id})
-    await get_task(session, project_id=project_id, task_id=task_id)
+    await require_membership(session, project_id=project_id, user_id=author_id, write=True)
+    await _lock_task(session, project_id=project_id, task_id=task_id)
     if fields["parent_id"] is not None:
-        parent = await _get_comment(session, task_id=task_id, comment_id=fields["parent_id"])
+        parent = await _get_comment(
+            session, task_id=task_id, comment_id=fields["parent_id"], for_update=True
+        )
         if parent.parent_id is not None:
             raise InvalidReply()
     fields["body"] = await _validate_mentions(session, project_id=project_id, body=fields["body"])
@@ -83,8 +113,17 @@ async def create_comment(
 async def list_comments(
     session: AsyncSession, *, project_id: int, task_id: int,
     parent_id: int | None = None, limit: int = 50, offset: int = 0,
+    actor_id: int | None = None,
 ) -> CommentList:
     """Page top-level threads, or replies to one root; include deletion placeholders."""
+    if parent_id is not None and parent_id <= 0:
+        raise InvalidCommentData("parent_id must be greater than 0")
+    if limit < 1 or limit > 100:
+        raise InvalidCommentData("limit must be between 1 and 100")
+    if offset < 0:
+        raise InvalidCommentData("offset must be greater than or equal to 0")
+    if actor_id is not None:
+        await require_membership(session, project_id=project_id, user_id=actor_id)
     await get_task(session, project_id=project_id, task_id=task_id)
     if parent_id is not None:
         parent = await _get_comment(session, task_id=task_id, comment_id=parent_id)
@@ -121,9 +160,11 @@ async def update_comment(
     session: AsyncSession, *, project_id: int, task_id: int,
     comment_id: int, actor_id: int, body: str,
 ) -> Comment:
+    """Allow only the comment author (in an active project) to edit a comment."""
     fields = _validate(CommentUpdate, {"body": body})
+    await require_membership(session, project_id=project_id, user_id=actor_id, write=True)
     await get_task(session, project_id=project_id, task_id=task_id)
-    comment = await _get_comment(session, task_id=task_id, comment_id=comment_id)
+    comment = await _get_comment(session, task_id=task_id, comment_id=comment_id, for_update=True)
     if comment.deleted_at is not None:
         raise CommentNotFound(comment_id)
     if comment.author_id != actor_id:
@@ -138,13 +179,11 @@ async def delete_comment(
     session: AsyncSession, *, project_id: int, task_id: int,
     comment_id: int, actor_id: int,
 ) -> None:
+    """Soft-delete a comment; any active project member may delete any comment."""
+    await require_membership(session, project_id=project_id, user_id=actor_id, write=True)
     await get_task(session, project_id=project_id, task_id=task_id)
-    comment = await _get_comment(session, task_id=task_id, comment_id=comment_id)
-    if comment.author_id != actor_id:
-        await require_membership(
-            session, project_id=project_id, user_id=actor_id, required_role=UserRole.MANAGER,
-        )
+    comment = await _get_comment(session, task_id=task_id, comment_id=comment_id, for_update=True)
     if comment.deleted_at is None:
-        comment.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        comment.deleted_at = _utc_now_for(Comment.deleted_at)
         comment.body = ""  # Retain the thread structure, not the deleted content.
         await session.flush()

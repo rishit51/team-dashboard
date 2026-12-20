@@ -7,18 +7,30 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.membership import ProjectAccessDenied, ProjectRoleRequired
-from app.core.exceptions.projects import AlreadyMember, ProjectExists, ProjectNotFound
+from app.core.exceptions.membership import (
+    InvalidMembershipData,
+    ProjectAccessDenied,
+    ProjectRoleRequired,
+)
+from app.core.exceptions.projects import (
+    AlreadyMember,
+    InvalidProjectData,
+    ProjectExists,
+    ProjectNotFound,
+)
 from app.core.exceptions.sprints import (
     SprintDatesIncomplete,
     SprintNameTaken,
     SprintNotFound,
-    SprintProjectMismatch,
 )
-from app.core.exceptions.tasks import AssigneeNotProjectMember, TaskNotFound
+from app.core.exceptions.tasks import (
+    AssigneeNotProjectMember,
+    InvalidTaskData,
+    TaskNotFound,
+)
 from app.db.errors import violates_constraint
 from app.db.roles import UserRole
-from app.db.task_activity_log import ActivityAction
+from app.db.task_activity_log import ActivityAction, TaskActivityLog
 from app.services import (
     membership_services,
     project_services,
@@ -85,12 +97,25 @@ def test_task_lookup_is_scoped_to_project_and_excludes_deleted_tasks():
     [
         (None, None, ProjectNotFound),
         (SimpleNamespace(id=1), None, SprintNotFound),
-        (SimpleNamespace(id=1), SimpleNamespace(project_id=9), SprintProjectMismatch),
+        (SimpleNamespace(id=1), SimpleNamespace(project_id=9), SprintNotFound),
     ],
 )
 def test_create_task_rejects_invalid_project_or_sprint(project, sprint, error):
     session = session_with()
-    session.get.side_effect = [project, sprint]
+
+    def execute_query(query, *args, **kwargs):
+        sql = str(query)
+        if "FROM projects" in sql:
+            return result(project)
+        if "FROM sprints" in sql:
+            scoped = sprint if sprint is not None and sprint.project_id == 1 else None
+            return result(scoped)
+        return result()
+
+    session.execute.side_effect = execute_query
+    session.get.side_effect = lambda model, key: (
+        project if model.__name__ == "Project" else sprint
+    )
     with pytest.raises(error):
         asyncio.run(
             task_services.create_task(
@@ -258,13 +283,25 @@ def test_sprint_dates_must_be_cleared_together():
 def test_membership_list_includes_user_identity():
     membership = SimpleNamespace(id=1, project_id=2, user_id=7, role=UserRole.MANAGER)
     session = session_with(SimpleNamespace(id=2))
-    session.execute.return_value = result(
-        rows=[(membership, "user@example.com", "User")]
+
+    def execute_query(query, *args, **kwargs):
+        sql = str(query)
+        if "count(" in sql.lower():
+            return result(1)
+        if "FROM project_membership" in sql:
+            return result(rows=[(membership, "user@example.com", "User")])
+        return result(SimpleNamespace(id=2))
+
+    session.execute.side_effect = execute_query
+    page = asyncio.run(
+        membership_services.list_members(session, project_id=2, limit=10, offset=5)
     )
-    members = asyncio.run(membership_services.list_members(session, project_id=2))
-    assert members[0].email == "user@example.com"
-    assert members[0].name == "User"
-    assert members[0].role == UserRole.MANAGER
+    assert page.total == 1
+    assert page.limit == 10
+    assert page.offset == 5
+    assert page.items[0].email == "user@example.com"
+    assert page.items[0].name == "User"
+    assert page.items[0].role == UserRole.MANAGER
 
 
 def test_activity_list_preserves_nullable_actor_and_changes():
@@ -276,15 +313,26 @@ def test_activity_list_preserves_nullable_actor_and_changes():
         created_at=datetime(2026, 1, 1),
     )
     session = session_with()
-    session.execute.side_effect = [
-        result(SimpleNamespace(id=3)),
-        result(rows=[(activity, None)]),
-    ]
-    activities = asyncio.run(
-        task_activity_log_services.list_tasks_activity(session, project_id=1, task_id=3)
+
+    def execute_query(query, *args, **kwargs):
+        sql = str(query)
+        if "count(" in sql.lower():
+            return result(1)
+        if "FROM task_activity_logs" in sql:
+            return result(rows=[(activity, None)])
+        return result(SimpleNamespace(id=3))
+
+    session.execute.side_effect = execute_query
+    page = asyncio.run(
+        task_activity_log_services.list_tasks_activity(
+            session, project_id=1, task_id=3, limit=10, offset=2
+        )
     )
-    assert activities[0].actor_name is None
-    assert activities[0].changes == activity.changes
+    assert page.total == 1
+    assert page.limit == 10
+    assert page.offset == 2
+    assert page.items[0].actor_name is None
+    assert page.items[0].changes == activity.changes
 
 
 def test_sprint_list_preserves_pagination_envelope():
@@ -294,3 +342,122 @@ def test_sprint_list_preserves_pagination_envelope():
         sprint_services.get_sprints(session, project_id=1, limit=10, offset=20)
     )
     assert page.model_dump() == {"items": [], "total": 42, "limit": 10, "offset": 20}
+
+
+def test_project_list_preserves_pagination_envelope():
+    session = session_with()
+
+    def execute_query(query, *args, **kwargs):
+        if "count(" in str(query).lower():
+            return result(42)
+        return result(rows=[])
+
+    session.execute.side_effect = execute_query
+    page = asyncio.run(
+        project_services.list_projects(session, user_id=7, limit=10, offset=20)
+    )
+    assert page.model_dump() == {"items": [], "total": 42, "limit": 10, "offset": 20}
+
+
+def test_task_list_preserves_pagination_envelope():
+    session = session_with(SimpleNamespace(id=1))
+
+    def execute_query(query, *args, **kwargs):
+        sql = str(query)
+        if "count(" in sql.lower():
+            return result(42)
+        if "FROM projects" in sql:
+            return result(SimpleNamespace(id=1))
+        return result(rows=[])
+
+    session.execute.side_effect = execute_query
+    page = asyncio.run(
+        task_services.list_tasks(session, project_id=1, limit=10, offset=20)
+    )
+    assert page.model_dump() == {"items": [], "total": 42, "limit": 10, "offset": 20}
+
+
+def test_delete_sprint_logs_actor_attributed_activity_for_sprint_tasks():
+    sprint = SimpleNamespace(id=2, project_id=1)
+    tasks = [
+        SimpleNamespace(id=10, sprint_id=2),
+        SimpleNamespace(id=11, sprint_id=2),
+    ]
+    session = session_with()
+
+    def execute_query(query, *args, **kwargs):
+        sql = str(query)
+        if "FROM sprints" in sql:
+            return result(sprint)
+        if "task.title" in sql:
+            return result(rows=tasks)
+        return result(rows=[10, 11])
+
+    session.execute.side_effect = execute_query
+    asyncio.run(
+        sprint_services.delete_sprint(session, project_id=1, sprint_id=2, actor_id=7)
+    )
+
+    added = [call.args[0] for call in session.add.call_args_list]
+    for call in session.add_all.call_args_list:
+        added.extend(call.args[0])
+    logs = [entry for entry in added if isinstance(entry, TaskActivityLog)]
+    assert {log.task_id for log in logs} == {10, 11}
+    assert all(log.actor_id == 7 for log in logs)
+    assert all(log.action == ActivityAction.MODIFIED for log in logs)
+    assert all(
+        log.changes == {"sprint_id": {"old": 2, "new": None}} for log in logs
+    )
+    session.delete.assert_awaited_once_with(sprint)
+    session.flush.assert_awaited()
+
+
+def test_direct_service_caller_membership_validation_denies_nonmembers():
+    session = session_with()
+    calls = (
+        lambda: project_services.get_project(session, project_id=1, actor_id=99),
+        lambda: project_services.update_project(
+            session, project_id=1, updates={"name": "Renamed"}, actor_id=99
+        ),
+        lambda: membership_services.list_members(session, project_id=1, actor_id=99),
+        lambda: membership_services.add_member(
+            session,
+            project_id=1,
+            email="user@example.com",
+            role=UserRole.TEAM_MEMBER,
+            actor_id=99,
+        ),
+        lambda: membership_services.remove_member(
+            session, project_id=1, user_id=7, actor_id=99
+        ),
+    )
+    for call in calls:
+        with pytest.raises(ProjectAccessDenied):
+            asyncio.run(call())
+    session.add.assert_not_called()
+    session.flush.assert_not_awaited()
+
+
+def test_direct_service_callers_validate_inputs_before_database_access():
+    session = session_with()
+    with pytest.raises(InvalidProjectData):
+        asyncio.run(
+            project_services.create_project(session, name="   ", creator_id=7)
+        )
+    with pytest.raises(InvalidMembershipData):
+        asyncio.run(membership_services.list_members(session, project_id=1, limit=0))
+    with pytest.raises(InvalidTaskData):
+        asyncio.run(
+            task_services.assign_task_to_sprint(
+                session, sprint_id=0, task_id=3, actor_id=7, project_id=1
+            )
+        )
+    with pytest.raises(InvalidTaskData):
+        asyncio.run(
+            task_activity_log_services.list_tasks_activity(
+                session, project_id=1, task_id=3, offset=-1
+            )
+        )
+    session.execute.assert_not_awaited()
+    session.add.assert_not_called()
+    session.flush.assert_not_awaited()

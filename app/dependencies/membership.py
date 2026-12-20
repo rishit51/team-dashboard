@@ -12,7 +12,10 @@ from app.services import membership_services as svc
 
 def require_project_role(
     required_role: UserRole | None = None,
+    write: bool = False,
 ) -> Callable:
+    """Validate project membership and, for writes, ensure the project is active."""
+
     async def check_membership_privilege(
         project_id: int,
         user: User = Depends(current_user),
@@ -23,6 +26,7 @@ def require_project_role(
             project_id=project_id,
             user_id=user.id,
             required_role=required_role,
+            write=write,
         )
 
     return check_membership_privilege

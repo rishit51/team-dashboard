@@ -26,7 +26,7 @@ export function TasksPage() {
   const { projectId: projectIdParam } = useParams<{ projectId: string }>();
   const projectId = Number(projectIdParam);
   const [searchParams, setSearchParams] = useSearchParams();
-  const { members, memberMap, isManager } = useProjectWorkspace(projectId);
+  const { members, memberMap, canManage } = useProjectWorkspace(projectId);
 
   const selectedTaskParam = searchParams.get('task');
   const selectedTaskId =
@@ -41,12 +41,49 @@ export function TasksPage() {
   const [assigneeFilter, setAssigneeFilter] = useState<string>('');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   // Pagination
   const [pageSize, setPageSize] = useState<number>(25);
   const [offset, setOffset] = useState<number>(0);
 
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    setStatusFilter('');
+    setPriorityFilter('');
+    setSprintFilter('');
+    setAssigneeFilter('');
+    setOverdueOnly(false);
+    setSearchText('');
+    setDebouncedSearch('');
+    setOffset(0);
+    setCreateOpen(false);
+  }, [projectId]);
+
+  useEffect(() => {
+    const trimmed = searchText.trim().slice(0, 255);
+    if (!trimmed) {
+      setDebouncedSearch((prev) => {
+        if (prev !== '') {
+          setOffset(0);
+          return '';
+        }
+        return prev;
+      });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch((prev) => {
+        if (prev !== trimmed) {
+          setOffset(0);
+          return trimmed;
+        }
+        return prev;
+      });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
 
   const sprintsQuery = useQuery({
     queryKey: queryKeys.sprints.listAll(projectId),
@@ -62,97 +99,58 @@ export function TasksPage() {
     return map;
   }, [sprintsQuery.data]);
 
-  const serverFilters = useMemo(
+  const listParams = useMemo(
     () => ({
       status: (statusFilter || undefined) as TaskStatus | undefined,
       priority: (priorityFilter || undefined) as TaskPriority | undefined,
       sprint_id:
         sprintFilter && sprintFilter !== 'backlog' ? Number(sprintFilter) : undefined,
-    }),
-    [statusFilter, priorityFilter, sprintFilter],
-  );
-
-  const hasClientOnlyFilter = Boolean(
-    searchText.trim() || assigneeFilter || sprintFilter === 'backlog' || overdueOnly,
-  );
-
-  useEffect(() => {
-    setOffset(0);
-  }, [statusFilter, priorityFilter, sprintFilter, assigneeFilter, overdueOnly, searchText, pageSize]);
-
-  // Server-paginated query when only server-supported filters are active
-  const pagedQuery = useQuery({
-    queryKey: queryKeys.tasks.page(projectId, {
-      ...serverFilters,
+      backlog: sprintFilter === 'backlog' ? true : undefined,
+      assignee_id:
+        assigneeFilter && assigneeFilter !== 'unassigned'
+          ? Number(assigneeFilter)
+          : undefined,
+      unassigned: assigneeFilter === 'unassigned' ? true : undefined,
+      overdue: overdueOnly ? true : undefined,
+      search: debouncedSearch || undefined,
       limit: pageSize,
       offset,
     }),
-    queryFn: ({ signal }) =>
-      tasksApi.list(
-        projectId,
-        {
-          ...serverFilters,
-          limit: pageSize,
-          offset,
-        },
-        signal,
-      ),
-    enabled: Number.isInteger(projectId) && projectId > 0 && !hasClientOnlyFilter,
+    [
+      statusFilter,
+      priorityFilter,
+      sprintFilter,
+      assigneeFilter,
+      overdueOnly,
+      debouncedSearch,
+      pageSize,
+      offset,
+    ],
+  );
+
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks.page(projectId, listParams),
+    queryFn: ({ signal }) => tasksApi.listPage(projectId, listParams, signal),
+    enabled: Number.isInteger(projectId) && projectId > 0,
   });
 
-  // Exhaustive fetch across all pages whenever any client-only filter is active
-  const allFilteredQuery = useQuery({
-    queryKey: queryKeys.tasks.listAll(projectId, serverFilters),
-    queryFn: ({ signal }) => tasksApi.listAll(projectId, serverFilters, signal),
-    enabled: Number.isInteger(projectId) && projectId > 0 && hasClientOnlyFilter,
-  });
-
-  const clientMatchedTasks = useMemo(() => {
-    if (!hasClientOnlyFilter || !allFilteredQuery.data) return [];
-    const q = searchText.trim().toLowerCase();
-    return allFilteredQuery.data.items.filter((task) => {
-      if (q) {
-        const matchesTitle = task.title.toLowerCase().includes(q);
-        const matchesId = String(task.id) === q || `#${task.id}` === q;
-        if (!matchesTitle && !matchesId) return false;
+  useEffect(() => {
+    const total = tasksQuery.data?.total ?? 0;
+    if (tasksQuery.data && total > 0 && offset >= total) {
+      const lastValidOffset = Math.max(0, Math.floor((total - 1) / pageSize) * pageSize);
+      if (lastValidOffset !== offset) {
+        setOffset(lastValidOffset);
       }
-      if (sprintFilter === 'backlog' && task.sprint_id !== null) {
-        return false;
-      }
-      if (assigneeFilter === 'unassigned') {
-        if (task.assignee_id !== null) return false;
-      } else if (assigneeFilter && task.assignee_id !== Number(assigneeFilter)) {
-        return false;
-      }
-      if (overdueOnly && !isTaskOverdue(task)) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    hasClientOnlyFilter,
-    allFilteredQuery.data,
-    searchText,
-    sprintFilter,
-    assigneeFilter,
-    overdueOnly,
-  ]);
-
-  const displayedTasks = useMemo(() => {
-    if (!hasClientOnlyFilter) {
-      return pagedQuery.data ?? [];
     }
-    return clientMatchedTasks.slice(offset, offset + pageSize);
-  }, [hasClientOnlyFilter, pagedQuery.data, clientMatchedTasks, offset, pageSize]);
+  }, [tasksQuery.data, offset, pageSize]);
 
-  const isLoading = hasClientOnlyFilter ? allFilteredQuery.isLoading : pagedQuery.isLoading;
-  const isError = hasClientOnlyFilter ? allFilteredQuery.isError : pagedQuery.isError;
-  const error = hasClientOnlyFilter ? allFilteredQuery.error : pagedQuery.error;
-  const refetch = hasClientOnlyFilter ? allFilteredQuery.refetch : pagedQuery.refetch;
-
-  const hasNextPage = hasClientOnlyFilter
-    ? offset + pageSize < clientMatchedTasks.length
-    : (pagedQuery.data?.length ?? 0) === pageSize;
+  const displayedTasks = tasksQuery.data?.items ?? [];
+  const totalTasks = tasksQuery.data?.total ?? 0;
+  const isLoading = tasksQuery.isLoading;
+  const isError = tasksQuery.isError;
+  const error = tasksQuery.error;
+  const refetch = tasksQuery.refetch;
+  const hasNextPage = offset + displayedTasks.length < totalTasks;
 
   const hasAnyFilter = Boolean(
     statusFilter ||
@@ -162,6 +160,17 @@ export function TasksPage() {
       overdueOnly ||
       searchText.trim(),
   );
+
+  const clearFilters = () => {
+    setStatusFilter('');
+    setPriorityFilter('');
+    setSprintFilter('');
+    setAssigneeFilter('');
+    setOverdueOnly(false);
+    setSearchText('');
+    setDebouncedSearch('');
+    setOffset(0);
+  };
 
   const openTask = (taskId: number) => {
     const next = new URLSearchParams(searchParams);
@@ -185,9 +194,11 @@ export function TasksPage() {
           </p>
         </div>
         <div className="page-actions">
-          <Button variant="primary" leftIcon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
-            New task
-          </Button>
+          {canManage ? (
+            <Button variant="primary" leftIcon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
+              New task
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -208,15 +219,19 @@ export function TasksPage() {
           <Input
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Filter by title or #ID"
+            placeholder="Search title or description"
             aria-label="Filter project tasks by title or ID"
+            maxLength={255}
             style={{ paddingLeft: 30 }}
           />
         </div>
 
         <Select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setOffset(0);
+          }}
           aria-label="Filter by status"
           style={{ width: 'auto', minWidth: 140 }}
         >
@@ -230,7 +245,10 @@ export function TasksPage() {
 
         <Select
           value={priorityFilter}
-          onChange={(e) => setPriorityFilter(e.target.value)}
+          onChange={(e) => {
+            setPriorityFilter(e.target.value);
+            setOffset(0);
+          }}
           aria-label="Filter by priority"
           style={{ width: 'auto', minWidth: 135 }}
         >
@@ -244,7 +262,10 @@ export function TasksPage() {
 
         <Select
           value={sprintFilter}
-          onChange={(e) => setSprintFilter(e.target.value)}
+          onChange={(e) => {
+            setSprintFilter(e.target.value);
+            setOffset(0);
+          }}
           aria-label="Filter by sprint"
           style={{ width: 'auto', minWidth: 155 }}
         >
@@ -259,7 +280,10 @@ export function TasksPage() {
 
         <Select
           value={assigneeFilter}
-          onChange={(e) => setAssigneeFilter(e.target.value)}
+          onChange={(e) => {
+            setAssigneeFilter(e.target.value);
+            setOffset(0);
+          }}
           aria-label="Filter by assignee"
           style={{ width: 'auto', minWidth: 155 }}
         >
@@ -286,24 +310,16 @@ export function TasksPage() {
           <input
             type="checkbox"
             checked={overdueOnly}
-            onChange={(e) => setOverdueOnly(e.target.checked)}
+            onChange={(e) => {
+              setOverdueOnly(e.target.checked);
+              setOffset(0);
+            }}
           />
           <span>Overdue only</span>
         </label>
 
         {hasAnyFilter ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setStatusFilter('');
-              setPriorityFilter('');
-              setSprintFilter('');
-              setAssigneeFilter('');
-              setOverdueOnly(false);
-              setSearchText('');
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
             Clear filters
           </Button>
         ) : null}
@@ -331,20 +347,10 @@ export function TasksPage() {
           }
           action={
             hasAnyFilter ? (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setStatusFilter('');
-                  setPriorityFilter('');
-                  setSprintFilter('');
-                  setAssigneeFilter('');
-                  setOverdueOnly(false);
-                  setSearchText('');
-                }}
-              >
+              <Button variant="secondary" onClick={clearFilters}>
                 Clear filters
               </Button>
-            ) : (
+            ) : canManage ? (
               <Button
                 variant="primary"
                 leftIcon={<Plus size={16} />}
@@ -352,7 +358,7 @@ export function TasksPage() {
               >
                 Create task
               </Button>
-            )
+            ) : undefined
           }
         />
       ) : (
@@ -439,26 +445,20 @@ export function TasksPage() {
 
           <div className="tasks-table-footer">
             <div className="tabular-nums">
-              {hasClientOnlyFilter && allFilteredQuery.data ? (
-                <span>
-                  Showing {offset + 1}–{Math.min(offset + pageSize, clientMatchedTasks.length)} of{' '}
-                  {clientMatchedTasks.length} matching{' '}
-                  {clientMatchedTasks.length === 1 ? 'task' : 'tasks'} (searched all{' '}
-                  {allFilteredQuery.data.items.length} fetched)
-                </span>
-              ) : (
-                <span>
-                  Showing {offset + 1}–{offset + displayedTasks.length}
-                  {hasNextPage ? ' (more pages may be available)' : ' (end of list)'}
-                </span>
-              )}
+              <span>
+                Showing {offset + 1}–{Math.min(offset + displayedTasks.length, totalTasks)} of{' '}
+                {totalTasks} {totalTasks === 1 ? 'task' : 'tasks'}
+              </span>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Select
                 aria-label="Rows per page"
                 value={String(pageSize)}
-                onChange={(e) => setPageSize(Number(e.target.value))}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setOffset(0);
+                }}
                 style={{ width: 'auto', height: 32, fontSize: 12.5 }}
               >
                 <option value="25">25 / page</option>
@@ -492,7 +492,7 @@ export function TasksPage() {
         projectId={projectId}
         sprints={sprintsQuery.data?.items ?? []}
         members={members}
-        isManager={isManager}
+        isManager={canManage}
         onCreated={(created) => openTask(created.id)}
       />
 

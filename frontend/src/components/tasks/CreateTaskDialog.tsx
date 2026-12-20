@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { tasksApi } from '../../api/endpoints';
 import { getErrorMessage } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
+import { useProjectWorkspace } from '../../hooks/useProjectContext';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { ErrorBanner } from '../ui/Feedback';
@@ -18,7 +19,8 @@ export interface CreateTaskDialogProps {
   projectId: number;
   sprints: SprintRead[];
   members: MembershipRead[];
-  isManager: boolean;
+  isManager?: boolean;
+  canManage?: boolean;
   defaultSprintId?: number | null;
   defaultStatus?: TaskStatus;
   onCreated?: (task: TaskRead) => void;
@@ -31,12 +33,15 @@ export function CreateTaskDialog({
   sprints,
   members,
   isManager,
+  canManage,
   defaultSprintId = null,
   defaultStatus = 'TODO',
   onCreated,
 }: CreateTaskDialogProps) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const workspace = useProjectWorkspace(projectId);
+  const canAssign = canManage ?? workspace.canManage ?? Boolean(isManager);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -111,7 +116,9 @@ export function CreateTaskDialog({
       created = await tasksApi.create(projectId, {
         title: trimmedTitle,
         description: description.trim() ? description : null,
+        status,
         priority,
+        assignee_id: canAssign && assigneeId ? Number(assigneeId) : null,
         story_points: parsedPoints,
         sprint_id: sprintId ? Number(sprintId) : null,
         due_date: dueDate || null,
@@ -122,42 +129,11 @@ export function CreateTaskDialog({
       return;
     }
 
-    // Apply optional follow-up mutations explicitly without risking duplicate creation on retry.
-    const partialFailures: string[] = [];
-    let latest = created;
-
-    if (status !== 'TODO') {
-      try {
-        latest = await tasksApi.update(projectId, created.id, { status });
-      } catch (err) {
-        partialFailures.push(`status (${getErrorMessage(err)})`);
-      }
-    }
-
-    if (isManager && assigneeId) {
-      try {
-        latest = await tasksApi.assign(projectId, created.id, {
-          assignee_id: Number(assigneeId),
-        });
-      } catch (err) {
-        partialFailures.push(`assignee (${getErrorMessage(err)})`);
-      }
-    }
-
     await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all(projectId) });
     setSubmitting(false);
     onClose();
-
-    if (partialFailures.length > 0) {
-      showToast(
-        `Task #${created.id} was created, but follow-up update failed: ${partialFailures.join('; ')}.`,
-        'error',
-      );
-    } else {
-      showToast(`Task #${created.id} created.`, 'success');
-    }
-
-    onCreated?.(latest);
+    showToast(`Task #${created.id} created.`, 'success');
+    onCreated?.(created);
   };
 
   return (
@@ -306,7 +282,6 @@ export function CreateTaskDialog({
           <FormField
             label="Initial status"
             htmlFor={statusIds.inputId}
-            helpText="Created as To Do, then updated if changed."
           >
             <Select
               id={statusIds.inputId}
@@ -322,11 +297,10 @@ export function CreateTaskDialog({
             </Select>
           </FormField>
 
-          {isManager ? (
+          {canAssign ? (
             <FormField
               label="Assignee"
               htmlFor={assigneeIds.inputId}
-              helpText="Applied immediately after creation."
             >
               <Select
                 id={assigneeIds.inputId}

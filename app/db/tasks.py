@@ -1,3 +1,4 @@
+import copy
 import enum
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Optional
@@ -5,7 +6,9 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     SmallInteger,
     String,
@@ -13,6 +16,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import ENUM as PGEnum
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -41,6 +45,19 @@ class TaskPriority(str, enum.Enum):
     CRITICAL = "CRITICAL"
 
 
+class _ColumnTargetSetNullFK(ForeignKeyConstraint):
+    """Emit PostgreSQL column-targeted ON DELETE SET NULL while compiling on SQLite."""
+
+
+@compiles(_ColumnTargetSetNullFK, "sqlite")
+def _compile_sqlite_column_target_set_null_fk(
+    element: _ColumnTargetSetNullFK, compiler, **kw
+):
+    clone = copy.copy(element)
+    clone.ondelete = "SET NULL"
+    return compiler.visit_foreign_key_constraint(clone, **kw)
+
+
 class Task(Base):
     __tablename__ = "task"
 
@@ -51,9 +68,7 @@ class Task(Base):
         nullable=False,
         index=True,
     )
-    sprint_id: Mapped[int | None] = mapped_column(
-        ForeignKey("sprints.id", ondelete="SET NULL"), nullable=True, index=True
-    )
+    sprint_id: Mapped[int | None] = mapped_column(nullable=True, index=True)
 
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -82,16 +97,27 @@ class Task(Base):
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), nullable=False
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), onupdate=func.now(), nullable=False
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )
-    completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    deleted_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # # --- relationships ---
-    sprint: Mapped[Optional["Sprint"]] = relationship(back_populates="tasks")  # noqa: UP037, UP045
+    sprint: Mapped[Optional["Sprint"]] = relationship(  # noqa: UP037, UP045
+        "Sprint",
+        back_populates="tasks",
+        primaryjoin="and_(foreign(Task.sprint_id) == Sprint.id, Task.project_id == Sprint.project_id)",
+    )
     project: Mapped["Project"] = relationship("Project", back_populates="tasks")  # noqa: UP037
     assignee: Mapped[Optional["User"]] = relationship(  # noqa: UP037, UP045
         foreign_keys=[assignee_id], back_populates="assigned_tasks"
@@ -105,6 +131,16 @@ class Task(Base):
 
     comments: Mapped[list["Comment"]] = relationship("Comment", back_populates="task")  # noqa: UP037
     __table_args__ = (
+        _ColumnTargetSetNullFK(
+            ["sprint_id", "project_id"],
+            ["sprints.id", "sprints.project_id"],
+            ondelete="SET NULL (sprint_id)",
+            name="fk_task_sprint_project",
+        ),
         CheckConstraint("story_points >= 0", name="ck_task_story_points_positive"),
+        CheckConstraint(
+            "(status = 'DONE') = (completed_at IS NOT NULL)",
+            name="ck_task_done_completed_at",
+        ),
         Index("idx_task_project_status", "project_id", "status"),
     )

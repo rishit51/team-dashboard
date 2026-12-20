@@ -3,7 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { membersApi, projectsApi } from '../api/endpoints';
 import { queryKeys } from '../api/queryKeys';
 import { useAuth } from '../auth/AuthContext';
-import type { MembershipRead, UserRole } from '../types/api';
+import type { MembershipRead, ProjectRead, UserRole } from '../types/api';
+
+export function isProjectArchived(project: ProjectRead | null | undefined): boolean {
+  return Boolean(project?.archived_at);
+}
 
 export function useProjectsList() {
   return useQuery({
@@ -56,17 +60,22 @@ export function useProjectWorkspace(projectId: number | null) {
     return map;
   }, [membersQuery.data]);
 
+  const project = projectQuery.data ?? null;
+  const isArchived = isProjectArchived(project);
   const role: UserRole | null = currentMembership?.role ?? null;
   const isManager = role === 'manager';
+  const canManage = Boolean(project && currentMembership && !isArchived);
 
   return {
     projectQuery,
     membersQuery,
-    project: projectQuery.data ?? null,
+    project,
     members: membersQuery.data ?? [],
     memberMap,
     currentMembership,
     role,
     isManager,
+    canManage,
+    isArchived,
   };
 }

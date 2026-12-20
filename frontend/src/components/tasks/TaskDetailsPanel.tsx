@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, History, Maximize2, MessageSquare, Trash2, X } from 'lucide-react';
@@ -39,16 +39,22 @@ export function TaskDetailsPanel({
 }: TaskDetailsPanelProps) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { members, memberMap, isManager } = useProjectWorkspace(projectId);
+  const { members, memberMap, canManage } = useProjectWorkspace(projectId);
 
   const taskQuery = useQuery({
     queryKey: queryKeys.tasks.detail(projectId, taskId),
     queryFn: () => tasksApi.get(projectId, taskId),
+    enabled:
+      Number.isInteger(projectId) &&
+      projectId > 0 &&
+      Number.isInteger(taskId) &&
+      taskId > 0,
   });
 
   const sprintsQuery = useQuery({
     queryKey: queryKeys.sprints.listAll(projectId),
     queryFn: () => sprintsApi.listAll(projectId),
+    enabled: Number.isInteger(projectId) && projectId > 0,
   });
 
   const sprintMap = useMemo(() => {
@@ -73,19 +79,56 @@ export function TaskDetailsPanel({
   const [activeTab, setActiveTab] = useState<'comments' | 'activity'>('comments');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
-  // Sync draft state when task loads or changes ID
+  const lastSyncedRef = useRef<{
+    projectId: number;
+    taskId: number;
+    title: string;
+    description: string;
+    storyPoints: string;
+  } | null>(null);
+
+  // Sync clean draft fields on load/refresh without overwriting dirty edits
   useEffect(() => {
     if (!task) return;
-    setDraftTitle(task.title);
-    setDraftDescription(task.description ?? '');
-    setDraftStoryPoints(task.story_points !== null ? String(task.story_points) : '');
-    setDraftErrors({});
-    setDraftSaveError(null);
-    setPropError(null);
-  }, [task?.id, task?.title, task?.description, task?.story_points]);
+    const serverTitle = task.title;
+    const serverDesc = task.description ?? '';
+    const serverSp = task.story_points !== null ? String(task.story_points) : '';
+
+    const prev = lastSyncedRef.current;
+    const isNewTask = !prev || prev.projectId !== projectId || prev.taskId !== task.id;
+
+    lastSyncedRef.current = {
+      projectId,
+      taskId: task.id,
+      title: serverTitle,
+      description: serverDesc,
+      storyPoints: serverSp,
+    };
+
+    if (isNewTask) {
+      setDraftTitle(serverTitle);
+      setDraftDescription(serverDesc);
+      setDraftStoryPoints(serverSp);
+      setDraftErrors({});
+      setDraftSaveError(null);
+      setPropError(null);
+      setConfirmDeleteOpen(false);
+      setDescTab('write');
+      setActiveTab('comments');
+      return;
+    }
+
+    setDraftTitle((current) => (current === prev.title ? serverTitle : current));
+    setDraftDescription((current) => (current === prev.description ? serverDesc : current));
+    setDraftStoryPoints((current) => (current === prev.storyPoints ? serverSp : current));
+  }, [projectId, task]);
 
   const isDirty = useMemo(() => {
     if (!task) return false;
+    const synced = lastSyncedRef.current;
+    if (!synced || synced.projectId !== projectId || synced.taskId !== task.id) {
+      return false;
+    }
     const origDesc = task.description ?? '';
     const origSp = task.story_points !== null ? String(task.story_points) : '';
     return (
@@ -93,7 +136,7 @@ export function TaskDetailsPanel({
       draftDescription !== origDesc ||
       draftStoryPoints !== origSp
     );
-  }, [task, draftTitle, draftDescription, draftStoryPoints]);
+  }, [projectId, task, draftTitle, draftDescription, draftStoryPoints]);
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -118,8 +161,22 @@ export function TaskDetailsPanel({
   const saveDraftMutation = useMutation({
     mutationFn: (payload: TaskUpdate) => tasksApi.update(projectId, taskId, payload),
     onSuccess: (updated) => {
-      syncUpdatedTask(updated);
+      const syncedTitle = updated.title;
+      const syncedDesc = updated.description ?? '';
+      const syncedSp = updated.story_points !== null ? String(updated.story_points) : '';
+      lastSyncedRef.current = {
+        projectId,
+        taskId: updated.id,
+        title: syncedTitle,
+        description: syncedDesc,
+        storyPoints: syncedSp,
+      };
+      setDraftTitle(syncedTitle);
+      setDraftDescription(syncedDesc);
+      setDraftStoryPoints(syncedSp);
+      setDraftErrors({});
       setDraftSaveError(null);
+      syncUpdatedTask(updated);
       showToast('Task changes saved.', 'success');
     },
     onError: (err) => {
@@ -127,8 +184,27 @@ export function TaskDetailsPanel({
     },
   });
 
+  const handleDiscardDraft = () => {
+    if (!task) return;
+    const syncedTitle = task.title;
+    const syncedDesc = task.description ?? '';
+    const syncedSp = task.story_points !== null ? String(task.story_points) : '';
+    lastSyncedRef.current = {
+      projectId,
+      taskId: task.id,
+      title: syncedTitle,
+      description: syncedDesc,
+      storyPoints: syncedSp,
+    };
+    setDraftTitle(syncedTitle);
+    setDraftDescription(syncedDesc);
+    setDraftStoryPoints(syncedSp);
+    setDraftErrors({});
+    setDraftSaveError(null);
+  };
+
   const handleSaveDraft = () => {
-    if (!task || saveDraftMutation.isPending) return;
+    if (!task || !canManage || saveDraftMutation.isPending) return;
     setDraftSaveError(null);
 
     const trimmedTitle = draftTitle.trim();
@@ -162,17 +238,11 @@ export function TaskDetailsPanel({
       updates.story_points = parsedPoints;
     }
 
-    if (Object.keys(updates).length === 0) return;
+    if (Object.keys(updates).length === 0) {
+      handleDiscardDraft();
+      return;
+    }
     saveDraftMutation.mutate(updates);
-  };
-
-  const handleDiscardDraft = () => {
-    if (!task) return;
-    setDraftTitle(task.title);
-    setDraftDescription(task.description ?? '');
-    setDraftStoryPoints(task.story_points !== null ? String(task.story_points) : '');
-    setDraftErrors({});
-    setDraftSaveError(null);
   };
 
   const updateProperty = async (
@@ -180,7 +250,7 @@ export function TaskDetailsPanel({
     fn: () => Promise<TaskRead>,
     successMsg: string,
   ) => {
-    if (savingProp) return;
+    if (!canManage || savingProp) return;
     setPropError(null);
     setSavingProp(propName);
     try {
@@ -296,7 +366,7 @@ export function TaskDetailsPanel({
             </Link>
           )}
 
-          {isManager ? (
+          {canManage ? (
             <Button
               variant="danger-ghost"
               size="sm"
@@ -363,7 +433,7 @@ export function TaskDetailsPanel({
               value={draftTitle}
               onChange={(e) => setDraftTitle(e.target.value)}
               hasError={Boolean(draftErrors.title)}
-              disabled={saveDraftMutation.isPending}
+              disabled={!canManage || saveDraftMutation.isPending}
               maxLength={255}
             />
             {draftErrors.title ? (
@@ -404,7 +474,7 @@ export function TaskDetailsPanel({
                 value={draftDescription}
                 placeholder="Add details, acceptance criteria, or notes (Markdown supported)"
                 onChange={(e) => setDraftDescription(e.target.value)}
-                disabled={saveDraftMutation.isPending}
+                disabled={!canManage || saveDraftMutation.isPending}
                 rows={4}
               />
             ) : (
@@ -449,7 +519,7 @@ export function TaskDetailsPanel({
               <Select
                 id={`prop-status-${task.id}`}
                 value={task.status}
-                disabled={savingProp !== null}
+                disabled={!canManage || savingProp !== null}
                 onChange={(e) => {
                   const next = e.target.value as TaskStatus;
                   if (next === task.status) return;
@@ -475,7 +545,7 @@ export function TaskDetailsPanel({
               <Select
                 id={`prop-priority-${task.id}`}
                 value={task.priority}
-                disabled={savingProp !== null}
+                disabled={!canManage || savingProp !== null}
                 onChange={(e) => {
                   const next = e.target.value as TaskPriority;
                   if (next === task.priority) return;
@@ -497,9 +567,8 @@ export function TaskDetailsPanel({
             <div className="task-prop-item">
               <div className="task-prop-label">
                 <label htmlFor={`prop-assignee-${task.id}`}>Assignee</label>
-                {!isManager ? <span className="ui-label-hint">Manager only</span> : null}
               </div>
-              {isManager ? (
+              {canManage ? (
                 <Select
                   id={`prop-assignee-${task.id}`}
                   value={task.assignee_id !== null ? String(task.assignee_id) : ''}
@@ -531,9 +600,8 @@ export function TaskDetailsPanel({
             <div className="task-prop-item">
               <div className="task-prop-label">
                 <label htmlFor={`prop-sprint-${task.id}`}>Sprint</label>
-                {!isManager ? <span className="ui-label-hint">Manager only</span> : null}
               </div>
-              {isManager ? (
+              {canManage ? (
                 <Select
                   id={`prop-sprint-${task.id}`}
                   value={task.sprint_id !== null ? String(task.sprint_id) : ''}
@@ -577,7 +645,7 @@ export function TaskDetailsPanel({
                 value={draftStoryPoints}
                 onChange={(e) => setDraftStoryPoints(e.target.value)}
                 hasError={Boolean(draftErrors.storyPoints)}
-                disabled={saveDraftMutation.isPending}
+                disabled={!canManage || saveDraftMutation.isPending}
               />
               {draftErrors.storyPoints ? (
                 <div className="ui-field-error" role="alert">
@@ -589,7 +657,7 @@ export function TaskDetailsPanel({
             <div className="task-prop-item">
               <div className="task-prop-label">
                 <label htmlFor={`prop-due-${task.id}`}>Due date</label>
-                {task.due_date ? (
+                {canManage && task.due_date ? (
                   <button
                     type="button"
                     onClick={() =>
@@ -617,7 +685,7 @@ export function TaskDetailsPanel({
                 id={`prop-due-${task.id}`}
                 type="date"
                 value={task.due_date ?? ''}
-                disabled={savingProp !== null}
+                disabled={!canManage || savingProp !== null}
                 onChange={(e) => {
                   const nextDate = e.target.value || null;
                   if (nextDate === task.due_date) return;
@@ -662,7 +730,7 @@ export function TaskDetailsPanel({
               <TaskCommentsSection
                 projectId={projectId}
                 taskId={task.id}
-                isManager={isManager}
+                isManager={canManage}
               />
             ) : (
               <TaskActivitySection

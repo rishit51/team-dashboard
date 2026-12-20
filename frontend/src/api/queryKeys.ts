@@ -1,8 +1,12 @@
-import type { ListSprintsParams, ListTasksParams } from './endpoints';
+import type { ListProjectsParams, ListSprintsParams, ListTasksParams } from './endpoints';
 
 export const queryKeys = {
+  auth: {
+    me: ['auth', 'me'] as const,
+  },
   projects: {
     all: ['projects'] as const,
+    list: (params: ListProjectsParams = {}) => ['projects', 'list', params] as const,
     detail: (projectId: number) => ['projects', projectId] as const,
   },
   members: {

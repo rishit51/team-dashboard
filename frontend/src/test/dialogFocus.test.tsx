@@ -22,12 +22,38 @@ describe('Dialog focus stability during typing', () => {
       'team_dashboard_session',
       JSON.stringify({ token: 'tok', email: 'maya@example.com', userId: 1, name: 'Maya' }),
     );
-    fetchMock.mockResolvedValue(
-      new Response(JSON.stringify([]), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
+    fetchMock.mockImplementation((url: string) => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/users/me') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 1,
+              email: 'maya@example.com',
+              is_active: true,
+              is_superuser: false,
+              is_verified: false,
+              name: 'Maya',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (pathname === '/api/projects') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = userEvent.setup();

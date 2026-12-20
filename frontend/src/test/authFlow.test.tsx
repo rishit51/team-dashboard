@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +27,15 @@ function renderAt(initialEntries: string[]) {
   );
 }
 
+function jsonResponse(body: unknown, status = 200) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+}
+
 describe('Authentication and route preservation', () => {
   const fetchMock = vi.fn();
 
@@ -36,90 +45,81 @@ describe('Authentication and route preservation', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('redirects unauthenticated deep link to login with next param and returns after login', async () => {
+  it('redirects unauthenticated deep link to login, fetches /users/me on login, and returns to deep link', async () => {
     fetchMock.mockImplementation((url: string) => {
-      if (url === '/api/auth/login') {
-        return Promise.resolve(
-          new Response(JSON.stringify({ access_token: 'tok-1', token_type: 'bearer' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/auth/login') {
+        return jsonResponse({ access_token: 'tok-1', token_type: 'bearer' });
       }
-      if (url === '/api/projects') {
-        return Promise.resolve(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (pathname === '/api/users/me') {
+        return jsonResponse({
+          id: 10,
+          email: 'alex@example.com',
+          is_active: true,
+          is_superuser: false,
+          is_verified: false,
+          name: 'Alex Morgan',
+        });
       }
-      if (url === '/api/projects/3') {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              id: 3,
-              name: 'Alpha',
-              description: 'Desc',
-              created_at: '2026-01-01T00:00:00Z',
-              updated_at: '2026-01-01T00:00:00Z',
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
+      if (pathname === '/api/projects') {
+        return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
       }
-      if (url === '/api/projects/3/members') {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify([
-              {
-                id: 1,
-                project_id: 3,
-                user_id: 10,
-                email: 'alex@example.com',
-                name: 'Alex',
-                role: 'manager',
-              },
-            ]),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
+      if (pathname === '/api/projects/3') {
+        return jsonResponse({
+          id: 3,
+          name: 'Alpha',
+          description: 'Desc',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          archived_at: null,
+        });
       }
-      if (url === '/api/projects/3/tasks/9') {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              id: 9,
+      if (pathname === '/api/projects/3/members') {
+        return jsonResponse({
+          items: [
+            {
+              id: 1,
               project_id: 3,
-              sprint_id: null,
-              title: 'Deep linked task',
-              description: null,
-              status: 'TODO',
-              priority: 'HIGH',
-              assignee_id: null,
-              created_by: 10,
-              story_points: 3,
-              due_date: null,
-              created_at: '2026-01-01T00:00:00Z',
-              updated_at: '2026-01-01T00:00:00Z',
-              completed_at: null,
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
+              user_id: 10,
+              email: 'alex@example.com',
+              name: 'Alex Morgan',
+              role: 'manager',
+            },
+          ],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
       }
-      if (url.startsWith('/api/projects/3/sprints')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ items: [], total: 0, limit: 100, offset: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
+      if (pathname === '/api/projects/3/tasks/9') {
+        return jsonResponse({
+          id: 9,
+          project_id: 3,
+          sprint_id: null,
+          title: 'Deep linked task',
+          description: null,
+          status: 'TODO',
+          priority: 'HIGH',
+          assignee_id: null,
+          created_by: 10,
+          story_points: 3,
+          due_date: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          completed_at: null,
+          deleted_at: null,
+        });
       }
-      if (url.startsWith('/api/projects/3/tasks/9/comments')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ items: [], total: 0, limit: 10, offset: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
+      if (pathname === '/api/projects/3/sprints') {
+        return jsonResponse({ items: [], total: 0, limit: 100, offset: 0 });
       }
-      return Promise.resolve(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (pathname === '/api/projects/3/tasks/9/comments') {
+        return jsonResponse({ items: [], total: 0, limit: 10, offset: 0 });
+      }
+      if (pathname === '/api/projects/3/tasks/9/activity') {
+        return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
+      }
+      return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
     });
 
     const user = userEvent.setup();
@@ -134,19 +134,72 @@ describe('Authentication and route preservation', () => {
     await waitFor(() => {
       expect(screen.getByDisplayValue('Deep linked task')).toBeInTheDocument();
     });
+
+    const meCall = fetchMock.mock.calls.find(
+      ([url]) => new URL(String(url), 'http://localhost').pathname === '/api/users/me',
+    );
+    expect(meCall).toBeDefined();
+    expect((meCall![1] as RequestInit & { headers: Record<string, string> }).headers.Authorization).toBe(
+      'Bearer tok-1',
+    );
+    expect(
+      within(screen.getByLabelText('Primary navigation')).getByText('Alex Morgan'),
+    ).toBeInTheDocument();
   });
 
-  it('handles 401 session expiry by clearing session and displaying notice on login page', async () => {
+  it('hydrates user identity from /users/me when restoring a stored session', async () => {
+    localStorage.setItem(
+      'team_dashboard_session',
+      JSON.stringify({ token: 'tok-restore', email: 'alex@example.com' }),
+    );
+
+    fetchMock.mockImplementation((url: string) => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/users/me') {
+        return jsonResponse({
+          id: 10,
+          email: 'alex@example.com',
+          is_active: true,
+          is_superuser: false,
+          is_verified: false,
+          name: 'Alex Morgan',
+        });
+      }
+      if (pathname === '/api/projects') {
+        return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
+      }
+      return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
+    });
+
+    renderAt(['/projects']);
+
+    expect(await screen.findByText('Alex Morgan')).toBeInTheDocument();
+
+    const meCall = fetchMock.mock.calls.find(
+      ([url]) => new URL(String(url), 'http://localhost').pathname === '/api/users/me',
+    );
+    expect(meCall).toBeDefined();
+    expect((meCall![1] as RequestInit & { headers: Record<string, string> }).headers.Authorization).toBe(
+      'Bearer tok-restore',
+    );
+
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('team_dashboard_session') ?? '{}');
+      expect(stored).toMatchObject({
+        token: 'tok-restore',
+        email: 'alex@example.com',
+        userId: 10,
+        name: 'Alex Morgan',
+      });
+    });
+  });
+
+  it('handles 401 session expiry on /users/me restore by clearing session and displaying notice on login page', async () => {
     localStorage.setItem(
       'team_dashboard_session',
       JSON.stringify({ token: 'expired-tok', email: 'alex@example.com' }),
     );
-    fetchMock.mockResolvedValue(
-      new Response(JSON.stringify({ detail: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
+    fetchMock.mockImplementation(() => jsonResponse({ detail: 'Unauthorized' }, 401));
 
     renderAt(['/projects']);
 
@@ -154,5 +207,10 @@ describe('Authentication and route preservation', () => {
       await screen.findByText(/Your session has expired or was signed out/i),
     ).toBeInTheDocument();
     expect(localStorage.getItem('team_dashboard_session')).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => new URL(String(url), 'http://localhost').pathname === '/api/users/me',
+      ),
+    ).toBe(true);
   });
 });

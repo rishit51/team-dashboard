@@ -37,7 +37,7 @@ export function SprintsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { members, memberMap, isManager } = useProjectWorkspace(projectId);
+  const { members, memberMap, canManage, isArchived } = useProjectWorkspace(projectId);
 
   const selectedTaskParam = searchParams.get('task');
   const selectedTaskId =
@@ -184,6 +184,7 @@ export function SprintsPage() {
   });
 
   const openCreateSprint = () => {
+    if (!canManage) return;
     setEditingSprint(null);
     setSprintName('');
     setStartDate('');
@@ -194,6 +195,7 @@ export function SprintsPage() {
   };
 
   const openEditSprint = (sprint: SprintRead) => {
+    if (!canManage) return;
     setEditingSprint(sprint);
     setSprintName(sprint.name);
     setStartDate(sprint.start_date ?? '');
@@ -206,7 +208,7 @@ export function SprintsPage() {
   const handleSprintSubmit = (e: FormEvent) => {
     e.preventDefault();
     const isSaving = createSprintMutation.isPending || updateSprintMutation.isPending;
-    if (isSaving) return;
+    if (isSaving || !canManage) return;
     setSprintSubmitError(null);
 
     const trimmedName = sprintName.trim();
@@ -313,7 +315,7 @@ export function SprintsPage() {
           ) : null}
           <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{assigneeName}</span>
 
-          {isManager ? (
+          {canManage ? (
             <Select
               aria-label={`Move task #${task.id} to sprint`}
               value={task.sprint_id !== null ? String(task.sprint_id) : ''}
@@ -350,7 +352,7 @@ export function SprintsPage() {
           </p>
         </div>
         <div className="page-actions">
-          {isManager ? (
+          {canManage ? (
             <Button variant="primary" leftIcon={<Plus size={16} />} onClick={openCreateSprint}>
               New sprint
             </Button>
@@ -412,16 +414,16 @@ export function SprintsPage() {
           description={
             statusFilter
               ? 'Try choosing another status filter.'
-              : isManager
-                ? 'Create a sprint to organize tasks into scheduled iterations.'
-                : 'A project manager can create sprints for this project.'
+              : isArchived
+                ? 'This project is archived and read-only.'
+                : 'Create a sprint to organize tasks into scheduled iterations.'
           }
           action={
             statusFilter ? (
               <Button variant="secondary" onClick={() => setStatusFilter('')}>
                 Show all sprints
               </Button>
-            ) : isManager ? (
+            ) : canManage ? (
               <Button variant="primary" leftIcon={<Plus size={16} />} onClick={openCreateSprint}>
                 Create sprint
               </Button>
@@ -475,41 +477,39 @@ export function SprintsPage() {
                     </div>
                   </div>
 
-                  <div className="page-actions">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Plus size={14} />}
-                      onClick={() => {
-                        setCreateTaskSprintId(sprint.id);
-                        setCreateTaskOpen(true);
-                      }}
-                    >
-                      Add task
-                    </Button>
-                    {isManager ? (
-                      <>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openEditSprint(sprint)}
-                          aria-label={`Edit ${sprint.name}`}
-                        >
-                          <Pencil size={14} aria-hidden="true" />
-                          <span>Edit</span>
-                        </Button>
-                        <Button
-                          variant="danger-ghost"
-                          size="sm"
-                          onClick={() => setDeletingSprint(sprint)}
-                          aria-label={`Delete ${sprint.name}`}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                          <span>Delete</span>
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
+                  {canManage ? (
+                    <div className="page-actions">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Plus size={14} />}
+                        onClick={() => {
+                          setCreateTaskSprintId(sprint.id);
+                          setCreateTaskOpen(true);
+                        }}
+                      >
+                        Add task
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEditSprint(sprint)}
+                        aria-label={`Edit ${sprint.name}`}
+                      >
+                        <Pencil size={14} aria-hidden="true" />
+                        <span>Edit</span>
+                      </Button>
+                      <Button
+                        variant="danger-ghost"
+                        size="sm"
+                        onClick={() => setDeletingSprint(sprint)}
+                        aria-label={`Delete ${sprint.name}`}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        <span>Delete</span>
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
 
                 {tasksQuery.isError ? (
@@ -579,17 +579,19 @@ export function SprintsPage() {
               <span>Tasks not currently assigned to any sprint.</span>
             </div>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<Plus size={14} />}
-            onClick={() => {
-              setCreateTaskSprintId(null);
-              setCreateTaskOpen(true);
-            }}
-          >
-            New backlog task
-          </Button>
+          {canManage ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Plus size={14} />}
+              onClick={() => {
+                setCreateTaskSprintId(null);
+                setCreateTaskOpen(true);
+              }}
+            >
+              New backlog task
+            </Button>
+          ) : null}
         </div>
 
         {tasksQuery.isLoading ? (
@@ -724,7 +726,7 @@ export function SprintsPage() {
         projectId={projectId}
         sprints={allSprints}
         members={members}
-        isManager={isManager}
+        canManage={canManage}
         defaultSprintId={createTaskSprintId}
         onCreated={(created) => openTask(created.id)}
       />

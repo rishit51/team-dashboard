@@ -50,10 +50,16 @@ def integration_database_url():
             ports={"5432/tcp": ("127.0.0.1", None)},
             tmpfs={"/var/lib/postgresql/data": "rw"},
         )
-        container.reload()
-        port = int(
-            container.attrs["NetworkSettings"]["Ports"]["5432/tcp"][0]["HostPort"]
-        )
+        deadline = time.monotonic() + 15
+        while True:
+            container.reload()
+            bindings = container.attrs["NetworkSettings"]["Ports"].get("5432/tcp")
+            if bindings:
+                port = int(bindings[0]["HostPort"])
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError("PostgreSQL container port was not published")
+            time.sleep(0.1)
         url = URL.create(
             "postgresql+psycopg2",
             username="integration",

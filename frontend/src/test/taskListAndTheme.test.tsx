@@ -8,7 +8,16 @@ import { AuthProvider } from '../auth/AuthContext';
 import { ToastProvider } from '../components/ui/Toast';
 import { ThemeProvider } from '../hooks/useTheme';
 
-describe('Task list filtering with exhaustive pagination and theme persistence', () => {
+function jsonResponse(body: unknown, status = 200) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+}
+
+describe('Task list server-side search/filtering via tasksApi.listPage and theme persistence', () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
@@ -17,13 +26,13 @@ describe('Task list filtering with exhaustive pagination and theme persistence',
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('fetches all pages when a client-side search filter is applied so page 2 items are found', async () => {
+  it('uses server-side search and filters via tasksApi.listPage without exhaustive client pagination, and persists theme', async () => {
     localStorage.setItem(
       'team_dashboard_session',
       JSON.stringify({ token: 'tok', email: 'sam@example.com', userId: 2, name: 'Sam' }),
     );
 
-    const page1 = Array.from({ length: 100 }, (_, i) => ({
+    const page1Slice = Array.from({ length: 25 }, (_, i) => ({
       id: i + 1,
       project_id: 1,
       sprint_id: null,
@@ -38,86 +47,90 @@ describe('Task list filtering with exhaustive pagination and theme persistence',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
       completed_at: null,
+      deleted_at: null,
     }));
 
-    const page2 = [
-      {
-        id: 101,
-        project_id: 1,
-        sprint_id: null,
-        title: 'Needle on second page',
-        description: null,
-        status: 'TODO',
-        priority: 'HIGH',
-        assignee_id: null,
-        created_by: 2,
-        story_points: 2,
-        due_date: null,
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-        completed_at: null,
-      },
-    ];
+    const needleTask = {
+      id: 101,
+      project_id: 1,
+      sprint_id: null,
+      title: 'Needle on second page',
+      description: null,
+      status: 'TODO',
+      priority: 'HIGH',
+      assignee_id: null,
+      created_by: 2,
+      story_points: 2,
+      due_date: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      completed_at: null,
+      deleted_at: null,
+    };
 
     fetchMock.mockImplementation((url: string) => {
-      if (url === '/api/projects' || url === '/api/projects/1') {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+
+      if (pathname === '/api/users/me') {
+        return jsonResponse({
+          id: 2,
+          email: 'sam@example.com',
+          is_active: true,
+          is_superuser: false,
+          is_verified: false,
+          name: 'Sam',
+        });
+      }
+      if (pathname === '/api/projects' || pathname === '/api/projects/1') {
         const proj = {
           id: 1,
           name: 'Core',
           description: 'Desc',
           created_at: '2026-01-01T00:00:00Z',
           updated_at: '2026-01-01T00:00:00Z',
+          archived_at: null,
         };
-        return Promise.resolve(
-          new Response(JSON.stringify(url === '/api/projects' ? [proj] : proj), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
+        return jsonResponse(
+          pathname === '/api/projects'
+            ? { items: [proj], total: 1, limit: 50, offset: 0 }
+            : proj,
         );
       }
-      if (url === '/api/projects/1/members') {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify([
-              { id: 1, project_id: 1, user_id: 2, email: 'sam@example.com', name: 'Sam', role: 'manager' },
-            ]),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        );
+      if (pathname === '/api/projects/1/members') {
+        return jsonResponse({
+          items: [
+            { id: 1, project_id: 1, user_id: 2, email: 'sam@example.com', name: 'Sam', role: 'manager' },
+          ],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
       }
-      if (url.startsWith('/api/projects/1/sprints')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ items: [], total: 0, limit: 100, offset: 0 }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
+      if (pathname === '/api/projects/1/sprints') {
+        return jsonResponse({ items: [], total: 0, limit: 100, offset: 0 });
       }
-      if (url === '/api/projects/1/tasks?limit=25&offset=0') {
-        return Promise.resolve(
-          new Response(JSON.stringify(page1.slice(0, 25)), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
+      if (pathname === '/api/projects/1/tasks') {
+        const search = searchParams.get('search');
+        const limit = Number(searchParams.get('limit') ?? 25);
+        const offset = Number(searchParams.get('offset') ?? 0);
+
+        if (search === 'Needle') {
+          return jsonResponse({
+            items: [needleTask],
+            total: 1,
+            limit,
+            offset,
+          });
+        }
+
+        return jsonResponse({
+          items: page1Slice,
+          total: 101,
+          limit,
+          offset,
+        });
       }
-      if (url === '/api/projects/1/tasks?limit=100&offset=0') {
-        return Promise.resolve(
-          new Response(JSON.stringify(page1), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
-      }
-      if (url === '/api/projects/1/tasks?limit=100&offset=100') {
-        return Promise.resolve(
-          new Response(JSON.stringify(page2), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
-      }
-      return Promise.resolve(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
     });
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -138,13 +151,44 @@ describe('Task list filtering with exhaustive pagination and theme persistence',
 
     expect(await screen.findByText('Routine task 1')).toBeInTheDocument();
 
-    const searchInput = screen.getByLabelText('Filter project tasks by title or ID');
+    const searchInput = screen.getByLabelText(/Filter project tasks|Search tasks/i);
     await user.type(searchInput, 'Needle');
 
     await waitFor(() => {
       expect(screen.getByText('Needle on second page')).toBeInTheDocument();
     });
-    expect(screen.getByText(/searched all 101 fetched/i)).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1–1 of 1 task/i)).toBeInTheDocument();
+
+    const taskRequests = fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), 'http://localhost'))
+      .filter((u) => u.pathname === '/api/projects/1/tasks');
+
+    expect(
+      taskRequests.some((u) => u.searchParams.get('search') === 'Needle'),
+    ).toBe(true);
+    expect(
+      taskRequests.some((u) => u.searchParams.get('limit') === '100'),
+    ).toBe(false);
+
+    // Server-side filters send backlog, unassigned, and overdue params
+    await user.clear(searchInput);
+    await user.selectOptions(screen.getByLabelText('Filter by sprint'), 'backlog');
+    await user.selectOptions(screen.getByLabelText('Filter by assignee'), 'unassigned');
+    await user.click(screen.getByLabelText('Overdue only'));
+
+    await waitFor(() => {
+      const filteredCalls = fetchMock.mock.calls
+        .map(([url]) => new URL(String(url), 'http://localhost'))
+        .filter((u) => u.pathname === '/api/projects/1/tasks');
+      expect(
+        filteredCalls.some(
+          (u) =>
+            u.searchParams.get('backlog') === 'true' &&
+            u.searchParams.get('unassigned') === 'true' &&
+            u.searchParams.get('overdue') === 'true',
+        ),
+      ).toBe(true);
+    });
 
     // Appearance switcher persists theme preference
     await user.click(screen.getByRole('button', { name: 'Dark' }));

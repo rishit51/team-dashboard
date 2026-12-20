@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Layers, Plus, Search } from 'lucide-react';
@@ -30,7 +30,7 @@ export function BoardPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
-  const { members, memberMap, isManager } = useProjectWorkspace(projectId);
+  const { members, memberMap, canManage } = useProjectWorkspace(projectId);
 
   const selectedTaskParam = searchParams.get('task');
   const selectedTaskId =
@@ -46,6 +46,23 @@ export function BoardPage() {
   const [createDefaultStatus, setCreateDefaultStatus] = useState<TaskStatus>('TODO');
   const [draggingTaskId, setDraggingTaskId] = useState<number | null>(null);
   const [dropTargetStatus, setDropTargetStatus] = useState<TaskStatus | null>(null);
+  const [pendingMoveTaskIds, setPendingMoveTaskIds] = useState<Set<number>>(() => new Set());
+
+  const activeProjectIdRef = useRef(projectId);
+  activeProjectIdRef.current = projectId;
+  const pendingMoveTaskIdsRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    pendingMoveTaskIdsRef.current = new Set();
+    setPendingMoveTaskIds(new Set());
+    setDraggingTaskId(null);
+    setDropTargetStatus(null);
+    setSearchText('');
+    setPriorityFilter('');
+    setSprintFilter('');
+    setAssigneeFilter('');
+    setCreateOpen(false);
+  }, [projectId]);
 
   const tasksQueryKey = queryKeys.tasks.listAll(projectId);
   const tasksQuery = useQuery({
@@ -68,54 +85,103 @@ export function BoardPage() {
     return map;
   }, [sprintsQuery.data]);
 
-  const moveStatusMutation = useMutation({
-    mutationFn: ({ taskId, status }: { taskId: number; status: TaskStatus }) =>
-      tasksApi.update(projectId, taskId, { status }),
-    onMutate: async ({ taskId, status }) => {
-      await queryClient.cancelQueries({ queryKey: tasksQueryKey });
-      const previousAll = queryClient.getQueryData<AllTasksResult>(tasksQueryKey);
-      const previousDetail = queryClient.getQueryData<TaskRead>(
-        queryKeys.tasks.detail(projectId, taskId),
-      );
+  type MoveStatusVars = { projectId: number; taskId: number; status: TaskStatus };
+  type MoveStatusContext = {
+    previousListTask?: TaskRead;
+    previousDetailTask?: TaskRead;
+  };
 
-      if (previousAll) {
-        queryClient.setQueryData<AllTasksResult>(tasksQueryKey, {
-          ...previousAll,
-          items: previousAll.items.map((t) => (t.id === taskId ? { ...t, status } : t)),
-        });
+  const moveStatusMutation = useMutation({
+    mutationFn: ({ projectId: mutProjectId, taskId, status }: MoveStatusVars) =>
+      tasksApi.update(mutProjectId, taskId, { status }),
+    onMutate: async ({ projectId: mutProjectId, taskId, status }): Promise<MoveStatusContext> => {
+      const listKey = queryKeys.tasks.listAll(mutProjectId);
+      const detailKey = queryKeys.tasks.detail(mutProjectId, taskId);
+      await queryClient.cancelQueries({ queryKey: listKey });
+      await queryClient.cancelQueries({ queryKey: detailKey });
+
+      const currentAll = queryClient.getQueryData<AllTasksResult>(listKey);
+      const previousListTask = currentAll?.items.find((t) => t.id === taskId);
+      const previousDetailTask = queryClient.getQueryData<TaskRead>(detailKey);
+
+      if (previousListTask) {
+        queryClient.setQueryData<AllTasksResult>(listKey, (old) =>
+          old
+            ? {
+                ...old,
+                items: old.items.map((t) => (t.id === taskId ? { ...t, status } : t)),
+              }
+            : old,
+        );
       }
-      if (previousDetail) {
-        queryClient.setQueryData<TaskRead>(queryKeys.tasks.detail(projectId, taskId), {
-          ...previousDetail,
-          status,
-        });
+      if (previousDetailTask) {
+        queryClient.setQueryData<TaskRead>(detailKey, (old) =>
+          old ? { ...old, status } : old,
+        );
       }
-      return { previousAll, previousDetail, taskId };
+      return { previousListTask, previousDetailTask };
     },
-    onError: (err, _vars, context) => {
-      if (context?.previousAll) {
-        queryClient.setQueryData(tasksQueryKey, context.previousAll);
+    onError: (err, vars, context) => {
+      const listKey = queryKeys.tasks.listAll(vars.projectId);
+      const detailKey = queryKeys.tasks.detail(vars.projectId, vars.taskId);
+      if (context?.previousListTask) {
+        const prev = context.previousListTask;
+        queryClient.setQueryData<AllTasksResult>(listKey, (old) =>
+          old
+            ? {
+                ...old,
+                items: old.items.map((t) =>
+                  t.id === vars.taskId
+                    ? { ...t, status: prev.status, completed_at: prev.completed_at }
+                    : t,
+                ),
+              }
+            : old,
+        );
       }
-      if (context?.previousDetail) {
-        queryClient.setQueryData(
-          queryKeys.tasks.detail(projectId, context.taskId),
-          context.previousDetail,
+      if (context?.previousDetailTask) {
+        const prevDetail = context.previousDetailTask;
+        queryClient.setQueryData<TaskRead>(detailKey, (old) =>
+          old
+            ? { ...old, status: prevDetail.status, completed_at: prevDetail.completed_at }
+            : prevDetail,
         );
       }
       showToast(getErrorMessage(err, 'Could not move task.'), 'error');
     },
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.tasks.detail(projectId, updated.id), updated);
+    onSuccess: (updated, vars) => {
+      const listKey = queryKeys.tasks.listAll(vars.projectId);
+      const detailKey = queryKeys.tasks.detail(vars.projectId, updated.id);
+      queryClient.setQueryData(detailKey, updated);
+      queryClient.setQueryData<AllTasksResult>(listKey, (old) =>
+        old
+          ? {
+              ...old,
+              items: old.items.map((t) => (t.id === updated.id ? updated : t)),
+            }
+          : old,
+      );
       showToast(
         `Task #${updated.id} moved to ${TASK_STATUS_META[updated.status].label}.`,
         'success',
       );
     },
     onSettled: (_data, _err, vars) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all(projectId) });
       queryClient.invalidateQueries({
-        queryKey: queryKeys.tasks.activity(projectId, vars.taskId),
+        queryKey: queryKeys.tasks.activity(vars.projectId, vars.taskId),
       });
+      if (vars.projectId !== activeProjectIdRef.current) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all(vars.projectId) });
+        return;
+      }
+      const nextSet = new Set(pendingMoveTaskIdsRef.current);
+      nextSet.delete(vars.taskId);
+      pendingMoveTaskIdsRef.current = nextSet;
+      setPendingMoveTaskIds(nextSet);
+
+      if (nextSet.size === 0) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all(vars.projectId) });
+      }
     },
   });
 
@@ -171,13 +237,27 @@ export function BoardPage() {
 
   const hasActiveFilters = Boolean(searchText.trim() || priorityFilter || sprintFilter || assigneeFilter);
 
-  const handleDropOnStatus = (targetStatus: TaskStatus) => {
+  const requestMoveTask = (taskId: number, targetStatus: TaskStatus) => {
+    if (!canManage) return;
+    if (pendingMoveTaskIdsRef.current.has(taskId)) return;
+    const task = allTasks.find((t) => t.id === taskId);
+    if (!task || task.status === targetStatus) return;
+
+    const nextSet = new Set(pendingMoveTaskIdsRef.current);
+    nextSet.add(taskId);
+    pendingMoveTaskIdsRef.current = nextSet;
+    setPendingMoveTaskIds(nextSet);
+
+    moveStatusMutation.mutate({ projectId, taskId, status: targetStatus });
+  };
+
+  const handleDropOnStatus = (targetStatus: TaskStatus, dataTransferTaskId?: string) => {
     setDropTargetStatus(null);
-    if (draggingTaskId === null) return;
-    const dragged = allTasks.find((t) => t.id === draggingTaskId);
+    const parsedFromTransfer = dataTransferTaskId ? Number(dataTransferTaskId) : null;
+    const targetTaskId = draggingTaskId ?? parsedFromTransfer;
     setDraggingTaskId(null);
-    if (!dragged || dragged.status === targetStatus) return;
-    moveStatusMutation.mutate({ taskId: dragged.id, status: targetStatus });
+    if (targetTaskId === null || !Number.isInteger(targetTaskId) || targetTaskId <= 0) return;
+    requestMoveTask(targetTaskId, targetStatus);
   };
 
   return (
@@ -190,16 +270,18 @@ export function BoardPage() {
           </p>
         </div>
         <div className="page-actions">
-          <Button
-            variant="primary"
-            leftIcon={<Plus size={16} />}
-            onClick={() => {
-              setCreateDefaultStatus('TODO');
-              setCreateOpen(true);
-            }}
-          >
-            New task
-          </Button>
+          {canManage ? (
+            <Button
+              variant="primary"
+              leftIcon={<Plus size={16} />}
+              onClick={() => {
+                setCreateDefaultStatus('TODO');
+                setCreateOpen(true);
+              }}
+            >
+              New task
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -313,13 +395,15 @@ export function BoardPage() {
           title="No tasks in this project yet"
           description="Create your first task to start tracking work on the Kanban board."
           action={
-            <Button
-              variant="primary"
-              leftIcon={<Plus size={16} />}
-              onClick={() => setCreateOpen(true)}
-            >
-              Create first task
-            </Button>
+            canManage ? (
+              <Button
+                variant="primary"
+                leftIcon={<Plus size={16} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                Create first task
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -335,6 +419,7 @@ export function BoardPage() {
                   className={`board-lane ${isDropTarget ? 'is-drop-target' : ''}`}
                   aria-label={`${TASK_STATUS_META[status].label} column`}
                   onDragOver={(e) => {
+                    if (!canManage) return;
                     e.preventDefault();
                     if (dropTargetStatus !== status) {
                       setDropTargetStatus(status);
@@ -346,8 +431,9 @@ export function BoardPage() {
                     }
                   }}
                   onDrop={(e) => {
+                    if (!canManage) return;
                     e.preventDefault();
-                    handleDropOnStatus(status);
+                    handleDropOnStatus(status, e.dataTransfer.getData('text/plain'));
                   }}
                 >
                   <div className="board-lane-header">
@@ -369,15 +455,21 @@ export function BoardPage() {
                             ? sprintMap.get(task.sprint_id)?.name ?? `Sprint #${task.sprint_id}`
                             : null;
                         const overdue = isTaskOverdue(task);
+                        const isMoving = pendingMoveTaskIds.has(task.id);
 
                         return (
                           <article
                             key={task.id}
                             className={`board-card ${selectedTaskId === task.id ? 'is-selected' : ''} ${
                               task.status === 'DONE' ? 'is-done' : ''
-                            }`}
-                            draggable
+                            } ${isMoving ? 'is-moving' : ''}`}
+                            aria-busy={isMoving || undefined}
+                            draggable={canManage && !isMoving}
                             onDragStart={(e) => {
+                              if (!canManage || isMoving) {
+                                e.preventDefault();
+                                return;
+                              }
                               setDraggingTaskId(task.id);
                               e.dataTransfer.effectAllowed = 'move';
                               e.dataTransfer.setData('text/plain', String(task.id));
@@ -428,11 +520,10 @@ export function BoardPage() {
                                 className="board-status-select"
                                 aria-label={`Change status for task #${task.id}`}
                                 value={task.status}
+                                disabled={!canManage || isMoving}
                                 onChange={(e) => {
                                   const next = e.target.value as TaskStatus;
-                                  if (next !== task.status) {
-                                    moveStatusMutation.mutate({ taskId: task.id, status: next });
-                                  }
+                                  requestMoveTask(task.id, next);
                                 }}
                               >
                                 {TASK_STATUSES.map((s) => (
@@ -460,7 +551,7 @@ export function BoardPage() {
         projectId={projectId}
         sprints={sprintsQuery.data?.items ?? []}
         members={members}
-        isManager={isManager}
+        isManager={canManage}
         defaultStatus={createDefaultStatus}
         onCreated={(created) => openTask(created.id)}
       />

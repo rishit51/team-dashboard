@@ -3,9 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config.auth.users import current_user
 from app.core.generic_enums import SortOrder
 from app.db.db_connection import get_async_session
-from app.db.roles import UserRole
+from app.db.users import User
 from app.dependencies.membership import require_project_role
 from app.schemas.sprints import SprintCreate, SprintList, SprintRead, SprintUpdate
 from app.services import sprint_services as svc
@@ -18,7 +19,7 @@ sprint_router = APIRouter(prefix="/projects", tags=["sprints"])
     "/{project_id}/sprints",
     response_model=SprintRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_project_role(UserRole.MANAGER))],
+    dependencies=[Depends(require_project_role(write=True))],
 )
 async def create_sprint(
     project_id: int,
@@ -71,7 +72,7 @@ async def get_sprint(
 @sprint_router.patch(
     "/{project_id}/sprints/{sprint_id}",
     response_model=SprintRead,
-    dependencies=[Depends(require_project_role(UserRole.MANAGER))],
+    dependencies=[Depends(require_project_role(write=True))],
 )
 async def update_sprint(
     project_id: int,
@@ -90,10 +91,18 @@ async def update_sprint(
 @sprint_router.delete(
     "/{project_id}/sprints/{sprint_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_project_role(UserRole.MANAGER))],
+    dependencies=[Depends(require_project_role(write=True))],
 )
 async def delete_sprint(
-    project_id: int, sprint_id: int, session: AsyncSession = Depends(get_async_session)
+    project_id: int,
+    sprint_id: int,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_async_session),
 ):
-    await svc.delete_sprint(session, project_id=project_id, sprint_id=sprint_id)
+    await svc.delete_sprint(
+        session,
+        project_id=project_id,
+        sprint_id=sprint_id,
+        actor_id=user.id,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

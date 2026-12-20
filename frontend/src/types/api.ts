@@ -14,9 +14,25 @@ export type SprintStatus = 'upcoming' | 'active' | 'completed' | 'unscheduled';
 
 export type SprintOrderBy = 'created_at' | 'start_date' | 'end_date' | 'name';
 
+export type TaskOrderBy =
+  | 'created_at'
+  | 'updated_at'
+  | 'due_date'
+  | 'priority'
+  | 'status'
+  | 'title'
+  | 'deleted_at';
+
 export type SortOrder = 'asc' | 'desc';
 
 export type ActivityAction = 'CREATED' | 'MODIFIED' | 'ASSIGNED' | 'DELETED';
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
 
 export interface LoginResponse {
   access_token: string;
@@ -44,7 +60,10 @@ export interface ProjectRead {
   description: string;
   created_at: string;
   updated_at: string;
+  archived_at?: string | null;
 }
+
+export type ProjectList = PaginatedResponse<ProjectRead>;
 
 export interface ProjectCreate {
   name: string;
@@ -72,6 +91,8 @@ export interface MembershipRead extends MembershipRecord {
   email: string;
   name: string;
 }
+
+export type MembershipList = PaginatedResponse<MembershipRead>;
 
 export interface SprintRead {
   id: number;
@@ -116,9 +137,14 @@ export interface TaskRead {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  deleted_at?: string | null;
 }
 
+export type TaskList = PaginatedResponse<TaskRead>;
+
 export interface TaskCreate {
+  status?: TaskStatus;
+  assignee_id?: number | null;
   title: string;
   description?: string | null;
   priority?: TaskPriority;
@@ -152,6 +178,8 @@ export interface TaskActivityLogRead {
   changes: Record<string, unknown> | null;
   created_at: string;
 }
+
+export type TaskActivityLogList = PaginatedResponse<TaskActivityLogRead>;
 
 export interface CommentRecord {
   id: number;

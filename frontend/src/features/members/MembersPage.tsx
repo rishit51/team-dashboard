@@ -21,7 +21,7 @@ export function MembersPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { session } = useAuth();
-  const { membersQuery, members, isManager } = useProjectWorkspace(projectId);
+  const { membersQuery, members, canManage } = useProjectWorkspace(projectId);
 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>('team_member');
@@ -61,7 +61,7 @@ export function MembersPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (addMemberMutation.isPending) return;
+    if (addMemberMutation.isPending || !canManage) return;
     setSubmitError(null);
 
     const trimmed = email.trim();
@@ -88,7 +88,7 @@ export function MembersPage() {
         </div>
       </div>
 
-      <div className={`members-layout ${isManager ? 'has-form' : ''}`}>
+      <div className={`members-layout ${canManage ? 'has-form' : ''}`}>
         <div>
           {membersQuery.isLoading ? (
             <div className="members-table-wrap" style={{ padding: 16, display: 'grid', gap: 12 }}>
@@ -149,7 +149,7 @@ export function MembersPage() {
           )}
         </div>
 
-        {isManager ? (
+        {canManage ? (
           <section className="member-add-card" aria-labelledby="add-member-heading">
             <div>
               <h2 id="add-member-heading" className="section-title">

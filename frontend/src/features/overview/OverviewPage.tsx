@@ -22,7 +22,7 @@ export function OverviewPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
-  const { projectQuery, members, project, isManager } = useProjectWorkspace(projectId);
+  const { projectQuery, members, project, canManage, isArchived } = useProjectWorkspace(projectId);
 
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks.listAll(projectId),
@@ -60,7 +60,7 @@ export function OverviewPage() {
   });
 
   const openEditDialog = () => {
-    if (!project) return;
+    if (!project || !canManage) return;
     setEditName(project.name);
     setEditDesc(project.description);
     setEditNameError(undefined);
@@ -70,7 +70,7 @@ export function OverviewPage() {
 
   const handleEditSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (updateProjectMutation.isPending || !project) return;
+    if (updateProjectMutation.isPending || !project || !canManage) return;
     setEditSubmitError(null);
 
     const trimmedName = editName.trim();
@@ -173,7 +173,10 @@ export function OverviewPage() {
     <div className="page-container">
       <div className="page-header">
         <div className="page-title-group">
-          <h1 className="page-title">{project.name}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h1 className="page-title">{project.name}</h1>
+            {isArchived ? <span className="ui-pill ui-pill--neutral">Archived</span> : null}
+          </div>
           <p className="page-subtitle">
             {project.description ? project.description : 'No project description.'}
             {' · '}
@@ -184,7 +187,7 @@ export function OverviewPage() {
           </p>
         </div>
         <div className="page-actions">
-          {isManager ? (
+          {canManage ? (
             <Button variant="secondary" leftIcon={<Pencil size={15} />} onClick={openEditDialog}>
               Edit project
             </Button>

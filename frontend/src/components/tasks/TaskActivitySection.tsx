@@ -3,7 +3,14 @@ import { History } from 'lucide-react';
 import { activityApi } from '../../api/endpoints';
 import { getErrorMessage } from '../../api/errors';
 import { queryKeys } from '../../api/queryKeys';
-import type { ActivityAction, MembershipRead, SprintRead, TaskPriority, TaskStatus } from '../../types/api';
+import type {
+  ActivityAction,
+  MembershipRead,
+  SprintRead,
+  TaskActivityLogRead,
+  TaskPriority,
+  TaskStatus,
+} from '../../types/api';
 import { formatDateTime, formatRelativeTime, formatShortDate } from '../../utils/dates';
 import { TASK_PRIORITY_META, TASK_STATUS_META } from '../../utils/taskMeta';
 import { EmptyState, ErrorBanner, Skeleton } from '../ui/Feedback';
@@ -22,6 +29,10 @@ function formatFieldValue(
   memberMap: Map<number, MembershipRead>,
   sprintMap: Map<number, SprintRead>,
 ): string {
+  if (field === 'deleted_at') {
+    if (val === null || val === undefined || val === '') return 'Active';
+    if (typeof val === 'string') return formatDateTime(val);
+  }
   if (val === null || val === undefined || val === '') {
     if (field === 'assignee_id') return 'Unassigned';
     if (field === 'sprint_id') return 'Backlog';
@@ -54,6 +65,7 @@ const FIELD_NAMES: Record<string, string> = {
   due_date: 'Due date',
   assignee_id: 'Assignee',
   sprint_id: 'Sprint',
+  deleted_at: 'Deleted at',
 };
 
 export function TaskActivitySection({
@@ -69,7 +81,12 @@ export function TaskActivitySection({
 }) {
   const activityQuery = useQuery({
     queryKey: queryKeys.tasks.activity(projectId, taskId),
-    queryFn: () => activityApi.list(projectId, taskId),
+    queryFn: ({ signal }) => activityApi.list(projectId, taskId, {}, signal),
+    enabled:
+      Number.isInteger(projectId) &&
+      projectId > 0 &&
+      Number.isInteger(taskId) &&
+      taskId > 0,
   });
 
   if (activityQuery.isLoading) {
@@ -90,7 +107,12 @@ export function TaskActivitySection({
     );
   }
 
-  const entries = activityQuery.data ?? [];
+  const rawData = activityQuery.data as
+    | TaskActivityLogRead[]
+    | { items: TaskActivityLogRead[]; total?: number }
+    | undefined;
+  const entries = Array.isArray(rawData) ? rawData : (rawData?.items ?? []);
+  const totalCount = Array.isArray(rawData) ? rawData.length : (rawData?.total ?? entries.length);
 
   if (entries.length === 0) {
     return (
@@ -164,7 +186,9 @@ export function TaskActivitySection({
       </div>
 
       <p className="ui-field-help" style={{ marginTop: 2 }}>
-        Showing up to the 50 most recent activity entries.
+        {totalCount > entries.length
+          ? `Showing ${entries.length} of ${totalCount} most recent activity entries.`
+          : `Showing ${totalCount} activity ${totalCount === 1 ? 'entry' : 'entries'}.`}
       </p>
     </div>
   );
