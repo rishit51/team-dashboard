@@ -54,6 +54,15 @@ export interface UserRead {
   name: string;
 }
 
+export interface UserUpdate {
+  name?: string;
+}
+
+export interface PasswordChangeRequest {
+  current_password: string;
+  new_password: string;
+}
+
 export interface ProjectRead {
   id: number;
   name: string;

@@ -1,6 +1,8 @@
 from fastapi_users import schemas
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.base_exceptions import InvalidOperationError
+
 
 class UserRead(schemas.BaseUser[int]):
     name: str = Field(...)
@@ -27,6 +29,13 @@ class UserUpdate(schemas.BaseUserUpdate):
     @classmethod
     def strip_name(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    def create_update_dict(self):
+        # FastAPI Users uses this for self-service PATCH and a separate
+        # create_update_dict_superuser method for administrator updates.
+        if self.password is not None:
+            raise InvalidOperationError("Use POST /users/me/password to change your password")
+        return super().create_update_dict()
 
     @field_validator("name", "email", "password")
     @classmethod

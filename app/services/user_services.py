@@ -1,10 +1,10 @@
 from fastapi_users import BaseUserManager
+from fastapi_users.schemas import BaseUserUpdate
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.base_exceptions import InvalidOperationError
 from app.db.users import User
-from app.schemas.user import UserUpdate
 
 
 class InvalidCurrentPasswordError(InvalidOperationError):
@@ -60,7 +60,7 @@ async def change_user_password(
     if not verified:
         raise InvalidCurrentPasswordError()
     return await user_manager.update(
-        UserUpdate(password=new_password),
+        BaseUserUpdate(password=new_password),
         user,
         safe=True,
         request=request,

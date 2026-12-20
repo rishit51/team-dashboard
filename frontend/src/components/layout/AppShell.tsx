@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   CalendarRange,
   FolderKanban,
@@ -11,6 +11,7 @@ import {
   Monitor,
   Moon,
   Sun,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hasProject = projectId !== null && Number.isInteger(projectId) && projectId > 0;
 
   const navigate = useNavigate();
+  const location = useLocation();
   const { session, logout } = useAuth();
   const { preference, setPreference } = useTheme();
   const { data: projects } = useProjectsList();
@@ -124,6 +126,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <FolderKanban size={16} aria-hidden="true" />
             <span>Projects</span>
           </NavLink>
+          <NavLink
+            to="/profile"
+            className={({ isActive }) => `sidebar-nav-link ${isActive ? 'is-active' : ''}`}
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <User size={16} aria-hidden="true" />
+            <span>Profile</span>
+          </NavLink>
         </div>
 
         <div className="sidebar-section">
@@ -212,19 +222,26 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="sidebar-account">
-            <div className="sidebar-account-info">
-              <div className="sidebar-account-name">
-                {session?.name ?? session?.email ?? 'Signed in'}
-              </div>
-              {session?.name ? (
-                <div className="sidebar-account-email">{session.email}</div>
-              ) : null}
-              {role ? (
-                <div style={{ marginTop: 4 }}>
-                  <RoleBadge role={role} />
+            <Link
+              to="/profile"
+              className="sidebar-account-link"
+              onClick={() => setMobileNavOpen(false)}
+              title="Open profile"
+            >
+              <div className="sidebar-account-info">
+                <div className="sidebar-account-name">
+                  {session?.name ?? session?.email ?? 'Signed in'}
                 </div>
-              ) : null}
-            </div>
+                {session?.name ? (
+                  <div className="sidebar-account-email">{session.email}</div>
+                ) : null}
+                {role ? (
+                  <div style={{ marginTop: 4 }}>
+                    <RoleBadge role={role} />
+                  </div>
+                ) : null}
+              </div>
+            </Link>
             <Button
               variant="ghost"
               size="sm"
@@ -253,7 +270,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu size={18} />
             </Button>
             <span className="mobile-topbar-title">
-              {hasProject ? (project?.name ?? `Project #${projectId}`) : 'Projects'}
+              {hasProject
+                ? (project?.name ?? `Project #${projectId}`)
+                : location.pathname === '/profile'
+                  ? 'Profile'
+                  : 'Projects'}
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

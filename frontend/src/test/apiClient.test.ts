@@ -61,6 +61,52 @@ describe('API client and endpoints', () => {
     expect(init.headers.Authorization).toBe('Bearer opaque-token-123');
   });
 
+  it('updates current user name via PATCH /users/me and changes password via POST /users/me/password (204)', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 7,
+            email: 'alice@example.com',
+            name: 'Alice Updated',
+            is_active: true,
+            is_superuser: false,
+            is_verified: true,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const updated = await authApi.updateMe({ name: 'Alice Updated' });
+    expect(updated.name).toBe('Alice Updated');
+
+    const [patchUrl, patchInit] = fetchMock.mock.calls[0]!;
+    expect(patchUrl).toBe('/api/users/me');
+    expect(patchInit.method).toBe('PATCH');
+    expect(patchInit.headers.Authorization).toBe('Bearer opaque-token-123');
+    expect(JSON.parse(String(patchInit.body))).toEqual({ name: 'Alice Updated' });
+
+    await expect(
+      authApi.changePassword({
+        current_password: 'old-password',
+        new_password: 'new-password-123',
+      }),
+    ).resolves.toBeUndefined();
+
+    const [pwUrl, pwInit] = fetchMock.mock.calls[1]!;
+    expect(pwUrl).toBe('/api/users/me/password');
+    expect(pwInit.method).toBe('POST');
+    expect(pwInit.headers.Authorization).toBe('Bearer opaque-token-123');
+    expect(JSON.parse(String(pwInit.body))).toEqual({
+      current_password: 'old-password',
+      new_password: 'new-password-123',
+    });
+  });
+
   it('uses the trailing slash on sprint assignment endpoint', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ id: 5, sprint_id: 2 }), {

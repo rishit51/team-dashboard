@@ -24,6 +24,7 @@ const AUTH_ERROR_MAP: Record<string, string> = {
   LOGIN_USER_NOT_VERIFIED: 'This account is not verified.',
   REGISTER_USER_ALREADY_EXISTS: 'An account with this email already exists.',
   REGISTER_INVALID_PASSWORD: 'Password does not meet requirements.',
+  UPDATE_USER_INVALID_PASSWORD: 'Password does not meet requirements.',
 };
 
 interface ValidationIssue {

@@ -206,6 +206,14 @@ def test_open_registration_profile_get_patch_and_password_change():
             assert dup_email.status_code == 400
             assert dup_email.json()["code"] == "UPDATE_USER_EMAIL_ALREADY_EXISTS"
 
+            incomplete = await client.post(
+                "/users/me/password",
+                headers=headers,
+                json={"current_password": "initial-password-1"},
+            )
+            assert incomplete.status_code == 422
+            assert "initial-password-1" not in incomplete.text
+
             # Change password via dedicated verified endpoint.
             wrong_cur = await client.post(
                 "/users/me/password",
@@ -261,13 +269,13 @@ def test_open_registration_profile_get_patch_and_password_change():
             assert new_login.status_code == 200
             new_headers = {"Authorization": f"Bearer {new_login.json()['access_token']}"}
 
-            # PATCH /users/me also enforces password validation and updates password.
+            # Profile edits cannot bypass current-password verification.
             patch_pw = await client.patch(
                 "/users/me",
                 headers=new_headers,
                 json={"password": "patched-password-2"},
             )
-            assert patch_pw.status_code == 200
+            assert patch_pw.status_code == 400
 
             login_patched = await client.post(
                 "/auth/login",
@@ -276,7 +284,7 @@ def test_open_registration_profile_get_patch_and_password_change():
                     "password": "patched-password-2",
                 },
             )
-            assert login_patched.status_code == 200
+            assert login_patched.status_code == 400
 
             # Logout revokes the token.
             logout_res = await client.post("/auth/logout", headers=new_headers)

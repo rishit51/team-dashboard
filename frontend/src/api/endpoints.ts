@@ -20,6 +20,7 @@ import type {
   MembershipRead,
   MembershipRecord,
   PaginatedResponse,
+  PasswordChangeRequest,
   ProjectCreate,
   ProjectList,
   ProjectRead,
@@ -44,6 +45,7 @@ import type {
   TaskStatus,
   TaskUpdate,
   UserRead,
+  UserUpdate,
 } from '../types/api';
 
 const MAX_PAGE_SIZE = 100;
@@ -131,6 +133,21 @@ export const authApi = {
   async me(signal?: AbortSignal): Promise<UserRead> {
     const raw = await apiRequest<unknown>('/users/me', { signal });
     return validateUserRead(raw, '/users/me');
+  },
+
+  async updateMe(payload: UserUpdate): Promise<UserRead> {
+    const raw = await apiRequest<unknown>('/users/me', {
+      method: 'PATCH',
+      body: payload,
+    });
+    return validateUserRead(raw, '/users/me');
+  },
+
+  changePassword(payload: PasswordChangeRequest): Promise<void> {
+    return apiRequest<void>('/users/me/password', {
+      method: 'POST',
+      body: payload,
+    });
   },
 };
 

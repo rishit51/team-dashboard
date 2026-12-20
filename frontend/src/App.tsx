@@ -10,6 +10,7 @@ import { LoginPage, RegisterPage } from './features/auth/AuthPages';
 import { BoardPage } from './features/board/BoardPage';
 import { MembersPage } from './features/members/MembersPage';
 import { OverviewPage } from './features/overview/OverviewPage';
+import { ProfilePage } from './features/profile/ProfilePage';
 import { ProjectsPage } from './features/projects/ProjectsPage';
 import { SprintsPage } from './features/sprints/SprintsPage';
 import { TaskDetailPage } from './features/tasks/TaskDetailPage';
@@ -117,6 +118,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<Navigate to="/projects" replace />} />
         <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
 
         <Route path="/projects/:projectId" element={<ValidateProjectParam />}>
           <Route index element={<ProjectIndexRedirect />} />

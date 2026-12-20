@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, Info } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { Button } from './Button';
 import './ui.css';
 
@@ -10,11 +10,18 @@ export function ErrorBanner({
   action,
 }: {
   message: string;
-  tone?: 'error' | 'warning' | 'info';
+  tone?: 'error' | 'warning' | 'info' | 'success';
   onRetry?: () => void;
   action?: ReactNode;
 }) {
-  const Icon = tone === 'error' ? AlertCircle : tone === 'warning' ? AlertTriangle : Info;
+  const Icon =
+    tone === 'error'
+      ? AlertCircle
+      : tone === 'warning'
+        ? AlertTriangle
+        : tone === 'success'
+          ? CheckCircle2
+          : Info;
   return (
     <div className={`ui-banner ui-banner--${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
       <Icon size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />

@@ -322,6 +322,12 @@
   color: var(--accent-text);
 }
 
+.ui-banner--success {
+  background-color: var(--success-bg);
+  border-color: rgba(20, 138, 60, 0.28);
+  color: var(--success-fg);
+}
+
 .ui-banner-content {
   flex: 1;
   min-width: 0;

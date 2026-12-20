@@ -156,11 +156,13 @@ app/
   - `POST /auth/login` (Standard username/password form-encoded or JSON body returning bearer token).
   - `POST /auth/logout` (Revokes the current token in DB).
   - `POST /auth/register` (Registers a new user with `email`, `password`, and `name`; default flags `is_active=True`, `is_superuser=False`, `is_verified=False`).
+  - `GET /users/me` reads the signed-in profile. `PATCH /users/me` updates name or email.
+  - `POST /users/me/password` requires `current_password` and `new_password` (at least eight characters). Success returns 204.
 - **User Services**:
   - `search_users(session, query, limit)`: Performs case-insensitive matching across `name` and `email` for user lookups.
 - **Shortcomings**:
   - Database connection fields, authentication secrets, and token lifetime are centralized in `app/config/settings.py`, loaded from environment variables or the root `.env`. Authentication receives settings through FastAPI dependencies; database and migration setup use the cached `get_settings()` provider.
-  - The password reset router (`get_reset_password_router`), verify router (`get_verify_router`), and users router (`get_users_router`) are not mounted.
+  - The password reset router (`get_reset_password_router`) and verify router (`get_verify_router`) are not mounted.
 
 ### 3.4. Database Infrastructure (`app/db/db_connection.py`, `app/db/base.py`)
 - **Engine**: Pure asynchronous engine (`create_async_engine`) connecting via `asyncpg` to `postgresql+asyncpg://...:8050/inventory` (provides `get_async_session`). Synchronous engine and session definitions have been deprecated and removed.

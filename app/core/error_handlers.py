@@ -153,9 +153,16 @@ def register_error_handlers(app: FastAPI) -> None:
     async def request_validation(request: Request, exc: RequestValidationError):
         code = "validation_error"
         _log_handled(request, exc, status.HTTP_422_UNPROCESSABLE_CONTENT, code)
+        errors = exc.errors()
+        # Missing fields can cause validation errors to include the entire body.
+        if request.url.path.startswith(("/users/", "/auth/")):
+            errors = [
+                {key: value for key, value in error.items() if key != "input"}
+                for error in errors
+            ]
         return _error_response(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=jsonable_encoder(exc.errors()),
+            detail=jsonable_encoder(errors),
             code=code,
         )
 
