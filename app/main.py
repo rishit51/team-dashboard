@@ -3,6 +3,7 @@ from fastapi.openapi.utils import get_openapi
 
 from app.core.error_handlers import register_error_handlers
 from app.routes.auth.authentication import auth_router
+from app.routes.comments import comment_router
 from app.routes.membership import membership_router
 from app.routes.project import projects_router
 from app.routes.sprint import sprint_router
@@ -64,3 +65,4 @@ app.include_router(membership_router)
 app.include_router(task_router)
 app.include_router(activity_router)
 app.include_router(sprint_router)
+app.include_router(comment_router)

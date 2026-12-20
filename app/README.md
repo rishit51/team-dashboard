@@ -39,7 +39,7 @@ The `app/` directory contains the backend implementation for a **Team Dashboard 
   $$\text{HTTP Request} \longrightarrow \text{Routes} \longrightarrow \text{Dependencies (RBAC/Auth)} \longrightarrow \text{Services} \longrightarrow \text{SQLAlchemy Models (PostgreSQL)}$$
 
 ### Current Overall Progress: **~90% Complete**
-The core foundational domains—**Authentication with user names, Projects, Project Memberships (by email), Sprints (full CRUD, validation, sorting & filtering), Task CRUD with Audit Logging & Sprint linking, and Task Activity History Retrieval**—are well-architected and functional. The remaining unaddressed data model at the application layer is **Comments** (present in DB models, but awaiting routes/services).
+The core foundational domains—**Authentication with user names, Projects, Project Memberships (by email), Sprints (full CRUD, validation, sorting & filtering), Task CRUD with Audit Logging & Sprint linking, and Task Activity History Retrieval**—are well-architected and functional. Comments now support creation, editing, soft deletion, and one level of replies through project-scoped APIs.
 
 ---
 
@@ -234,10 +234,39 @@ app/
   - `list_tasks_activity()` queries audit records, joins `User.name` as `actor_name`, verifies non-deleted task ownership, and orders entries descending by `created_at`.
   - `GET /projects/{project_id}/tasks/{task_id}/activity`: Endpoint exposed and secured via `require_project_role()`, returning `list[TaskActivityLogRead]`.
 
-### 3.11. Comments Domain (`app/db/comments.py`)
-- **Model**: `Comment` table exists with `task_id`, `author_id`, `body`, `created_at`, `updated_at`, `deleted_at`, and an index on `(task_id, created_at)`.
-- **Current Status**: **15% (Model only)**.
-  - **No routes, schemas, or service functions exist** to add, view, or manage comments on tasks.
+### 3.11. Comments and Replies
+
+`db/comments.py`, `schemas/comments.py`, `services/comment_services.py`, and
+`routes/comments.py` follow the same route/service boundary as tasks.
+
+Base path: `/projects/{project_id}/tasks/{task_id}/comments`.
+
+| Method | Suffix | Behavior |
+|---|---|---|
+| POST | (none) | Create with `{"body": "Comment"}`; add `parent_id` to reply |
+| GET | (none) | List top-level threads; supply `parent_id` to list a root's replies |
+| PATCH | `/{comment_id}` | Author edits body only |
+| DELETE | `/{comment_id}` | Author or project manager soft-deletes; returns 204 |
+
+All operations require project membership and a non-deleted task in that project.
+Parents must be top-level comments on the same task; replying to a reply returns
+400. Missing or wrong-task comments return 404. Blank bodies and unsupported
+fields return 422. Parent references cannot be changed after creation.
+
+Lists return `items`, `total`, `limit`, and `offset`; pagination defaults to 50
+(maximum 100), ordered oldest first with ID as a tie-breaker. Each list item
+includes author name and reply count. Counts include deleted placeholders.
+Create/edit responses return the comment record without the joined name/count.
+
+Deletion clears the stored body, keeps the thread and replies, and lists display
+`Comment deleted` with `deleted_at`. Deleted roots can still receive replies;
+deleted comments cannot be edited. Repeated authorized deletion returns 204.
+
+Apply the parent-reference migration before using the API:
+
+```bash
+alembic -n devdb upgrade head
+```
 
 ---
 
@@ -286,15 +315,15 @@ app/
 | **Tasks** | Complete | Complete | Complete | Complete (Full CRUD + Assign + Sprint Assign) | **90%** |
 | **Task Activity Logs** | Complete | Complete | Complete | Complete (`GET .../activity`) | **100%** |
 | **Core Error Handling** | N/A | N/A | Complete | Complete (Global exception handlers) | **100%** |
-| **Comments** | Complete | None | None | None | **15%** |
+| **Comments** | Complete | Complete | Complete | Complete | Implemented, one-level replies |
 | **Learning / Sandbox** | N/A | N/A | N/A | Disabled (Commented out) | **N/A** |
 
 ---
 
 ## 6. Identified Deficiencies & Technical Debt
 
-1. **Missing Commenting APIs**:
-   - The `comments` table is ready with CASCADE constraints, but no discussion or commenting endpoints are exposed.
+1. **Comment Extensions**:
+   - Mentions, notifications, and attachments are not implemented; replies intentionally support one level.
 2. **Incomplete Project & Membership CRUD**:
    - Projects can now be retrieved (`GET /projects/{project_id}`) and updated (`PATCH /projects/{project_id}`), but cannot yet be deleted/archived.
    - Project members cannot be removed or have their roles altered.
@@ -307,9 +336,19 @@ app/
 
 ## 7. Recommended Implementation Roadmap
 
-1. **Phase 1: Implement Task Comments Subsystem**
-   - Add schemas and routes for task comments (`POST`, `GET`, `DELETE` on `/projects/{project_id}/tasks/{task_id}/comments`).
+1. **Phase 1: Connect the Comments UI**
+   - Use the implemented comment and reply APIs in the replacement frontend.
 2. **Phase 2: Enhance Membership & Project Management**
    - Add member role update and member removal endpoints.
    - Add project delete / archive endpoint (`DELETE /projects/{project_id}`).
    - Add `assignee_id` filter to task listing.
+
+## Task comment mentions
+
+Task comment mentions use `@[Display name](user:123)` in the comment `body`.
+The web editor inserts these through its `@` project-member picker and displays
+readable names while preserving user IDs through edits. Create and update validate
+all mention IDs against the task's project and normalize labels to member names.
+The same format works in replies. Ordinary text and email addresses remain plain
+text; deleting a comment removes its mentions along with its body. Mentions are
+stored in the existing body column, so no additional migration is required.
